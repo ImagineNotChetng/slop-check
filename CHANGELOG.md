@@ -7,6 +7,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `placeholder-code` flags Kotlin `TODO()` calls (in `.kt` and `.kts`) and C#
+  `throw new NotImplementedException()` stubs (in `.cs`) outside test files
+  ([#188](https://github.com/tisankanj/slop-check/issues/188)).
+
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
 

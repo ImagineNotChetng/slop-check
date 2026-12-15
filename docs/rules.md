@@ -95,15 +95,30 @@ High. On by default.
 Catches comments such as `// ... existing code ...`, `// ... rest of the code`,
 `// ... (rest of the code remains the same)`, `// Rest of the code remains unchanged`,
 `// [existing code]`, `// ... keep the rest as is`, `// TODO: implement`,
-`// your code here` and `# implementation goes here`.
+`// your code here` and `# implementation goes here`. Also catches Kotlin `TODO()`
+stubs (in `.kt` and `.kts` files) and C# `throw new NotImplementedException()`
+stubs (in `.cs` files) outside test files.
 
-Why: these come from pasting a chat answer that only showed part of the file. The
-real code is missing.
+Why: these come from pasting a chat answer that only showed part of the file, or
+leaving an IDE-generated stub that compiles and fails at run time.
 
 ```js
 // Bad
 export function saveUser(user) {
   // ... existing code ...
+}
+```
+
+```kotlin
+// Bad
+override fun load(): Cart = TODO("Not yet implemented")
+```
+
+```csharp
+// Bad
+public Cart Load()
+{
+    throw new NotImplementedException();
 }
 ```
 

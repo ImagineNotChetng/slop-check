@@ -21,6 +21,12 @@ const PLACEHOLDER_CODE = [
   /\bimplementation goes here\b/i,
 ];
 
+const PLACEHOLDER_STUB_BY_EXTENSION = {
+  kt: /(?<!\bfun\s+)(?<![\w$.])\bTODO\s*\(/,
+  kts: /(?<!\bfun\s+)(?<![\w$.])\bTODO\s*\(/,
+  cs: /\bthrow\s+new\s+(?:(?:global::)?System\.)?NotImplementedException\s*\(/,
+};
+
 const DEBUG_OUTPUT = [
   /^\s*debugger\s*;?\s*$/,
   /\bbreakpoint\(\)/,
@@ -497,6 +503,19 @@ function isRestatingComment(ctx) {
   return matched / words.length >= 0.75;
 }
 
+function isPlaceholderStub(ctx) {
+  // Test fakes often stub uncalled interface methods with NotImplementedException or TODO().
+  if (ctx.isCommentLine || ctx.file.isTest) {
+    return false;
+  }
+  const pattern = PLACEHOLDER_STUB_BY_EXTENSION[ctx.file.extension];
+  if (!pattern) {
+    return false;
+  }
+  const code = withoutStrings(ctx.text).replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '').split('//')[0];
+  return pattern.test(code);
+}
+
 export const RULES = [
   {
     id: 'empty-catch',
@@ -514,7 +533,8 @@ export const RULES = [
     scope: 'line',
     message: 'Unfinished code pasted from a chat.',
     appliesTo: isCodeFile,
-    check: (ctx) => ctx.comment !== null && matchesAny(ctx.comment, PLACEHOLDER_CODE),
+    check: (ctx) => (ctx.comment !== null && matchesAny(ctx.comment, PLACEHOLDER_CODE))
+      || isPlaceholderStub(ctx),
   },
   {
     id: 'catch-rethrow',
