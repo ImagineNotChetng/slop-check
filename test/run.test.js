@@ -338,3 +338,62 @@ test('all and branch modes skip tracked symlinks to source files', (t) => {
   assert.equal(branch.files, 1);
   assert.equal(branch.addedLines, 2);
 });
+
+test('slop-check-ignore-file skips a whole file in branch, staged and all modes (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'fixture.js', '// slop-check-ignore-file\nconst a = 1;\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'fixture.js'), '// slop-check-ignore-file\nconst a = 1;\ndebugger;\n');
+  writeFileSync(join(dir, 'real.js'), 'debugger;\n');
+  git(dir, 'add', 'fixture.js', 'real.js');
+
+  for (const mode of ['branch', 'staged', 'all']) {
+    const result = runCheck({ cwd: dir, mode });
+    assert.deepEqual(result.findings.map((f) => [f.rule, f.file]), [['debug-leftover', 'real.js']]);
+  }
+  assert.equal(runCheck({ cwd: dir, mode: 'branch' }).files, 1);
+  assert.equal(runCheck({ cwd: dir, mode: 'staged' }).files, 1);
+  assert.equal(runCheck({ cwd: dir, mode: 'all' }).files, 2);
+});
+
+test('slop-check-ignore-file works anywhere in a file and respects staged content (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'doc.md', 'Intro\n\n<!-- slop-check-ignore-file -->\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'doc.md'), 'Intro\nIt is a game-changer.\n\n<!-- slop-check-ignore-file -->\n');
+  git(dir, 'add', 'doc.md');
+  // Remove the marker in the working tree without staging it.
+  writeFileSync(join(dir, 'doc.md'), 'Intro\nIt is a game-changer.\n');
+
+  assert.deepEqual(runCheck({ cwd: dir, mode: 'staged' }).findings, []);
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch' })), ['buzzword']);
+});
+
+test('slop-check-ignore-start and slop-check-ignore-end skip a block in branch, staged and all modes (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'app.js', 'const a = 1;\n// slop-check-ignore-start\nconst b = 2;\n// slop-check-ignore-end\nconst c = 3;\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(
+    join(dir, 'app.js'),
+    'const a = 1;\n// slop-check-ignore-start\ndebugger;\nconst b = 2;\n// slop-check-ignore-end\nconst k = "YOUR_API_KEY";\nconst c = 3;\n',
+  );
+  git(dir, 'add', 'app.js');
+
+  for (const mode of ['branch', 'staged', 'all']) {
+    const result = runCheck({ cwd: dir, mode });
+    assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['placeholder-value', 'app.js', 6]]);
+  }
+});
+
+test('slop-check-ignore-start and end respect staged content when working tree differs (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'app.js', '// slop-check-ignore-start\nconst a = 1;\n// slop-check-ignore-end\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'app.js'), '// slop-check-ignore-start\ndebugger;\n// slop-check-ignore-end\n');
+  git(dir, 'add', 'app.js');
+  // Remove the ignore markers in the working tree without staging.
+  writeFileSync(join(dir, 'app.js'), 'debugger;\n');
+
+  assert.deepEqual(runCheck({ cwd: dir, mode: 'staged' }).findings, []);
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch' })), ['debug-leftover']);
+});

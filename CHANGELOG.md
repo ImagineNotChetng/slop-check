@@ -7,6 +7,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `slop-check-ignore-file` anywhere in a file skips the whole file, and
+  `slop-check-ignore-start` / `slop-check-ignore-end` skip the lines between them,
+  in branch, `--staged` and `--all` mode ([#49](https://github.com/tisankanj/slop-check/issues/49)).
+
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
 

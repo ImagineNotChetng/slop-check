@@ -376,6 +376,32 @@ describe('every line', () => {
   test('skips lines marked slop-check-ignore', () => {
     assert.deepEqual(ruleIds('a.js', ['debugger; // slop-check-ignore']), []);
   });
+  test('skips a whole file marked slop-check-ignore-file (#49)', () => {
+    assert.deepEqual(ruleIds('a.js', ['debugger;', '// slop-check-ignore-file', 'const k = "YOUR_API_KEY";']), []);
+  });
+  test('skips lines between slop-check-ignore-start and slop-check-ignore-end (#49)', () => {
+    const lines = [
+      'debugger;',
+      '// slop-check-ignore-start',
+      'debugger;',
+      'const k = "YOUR_API_KEY";',
+      '// slop-check-ignore-end',
+      'const s = REPLACE_ME;',
+    ];
+    assert.deepEqual(ruleIds('a.js', lines), ['debug-leftover', 'placeholder-value']);
+  });
+  test('skips to end of file when slop-check-ignore-start has no end marker (#49)', () => {
+    const lines = ['// slop-check-ignore-start', 'debugger;', 'const s = REPLACE_ME;'];
+    assert.deepEqual(ruleIds('a.js', lines), []);
+  });
+  test('does not open an ignore block when start and end appear on the same line (#49)', () => {
+    const lines = ['// slop-check-ignore-start and slop-check-ignore-end', 'debugger;'];
+    assert.deepEqual(ruleIds('a.js', lines), ['debug-leftover']);
+  });
+  test('does not treat backticked or quoted marker names in docs as file or block directives (#49)', () => {
+    assert.deepEqual(ruleIds('README.md', ['Add `slop-check-ignore-file` to skip.', 'It is a game-changer.']), ['buzzword']);
+    assert.deepEqual(ruleIds('README.md', ['Use `slop-check-ignore-start` to begin.', 'It is a game-changer.']), ['buzzword']);
+  });
   test('skips files of unknown type', () => {
     assert.deepEqual(ruleIds('a.xyz', ['debugger;']), []);
   });

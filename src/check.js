@@ -7,6 +7,42 @@ import { RULES } from './rules.js';
 // Very long lines are almost always minified or generated code.
 export const MAX_LINE_LENGTH = 1000;
 const IGNORE_MARKER = 'slop-check-ignore';
+// Ignore markers wrapped in quotes or backticks are documentation or code talking about
+// the marker, not a directive to skip the file or block.
+const IGNORE_FILE_PATTERN = new RegExp(`(?<!['"\`])${IGNORE_MARKER}-file(?!['"\`])`);
+const IGNORE_START_PATTERN = new RegExp(`(?<!['"\`])${IGNORE_MARKER}-start(?!['"\`])`);
+const IGNORE_END_PATTERN = new RegExp(`(?<!['"\`])${IGNORE_MARKER}-end(?!['"\`])`);
+
+export function hasIgnoreFileMarker(lines) {
+  return lines.some((line) => IGNORE_FILE_PATTERN.test(line.text));
+}
+
+function findIgnoredLines(lines) {
+  const ignored = new Set();
+  let inBlock = false;
+  for (const line of lines) {
+    const hasStart = IGNORE_START_PATTERN.test(line.text);
+    const hasEnd = IGNORE_END_PATTERN.test(line.text);
+    if (hasStart && hasEnd) {
+      ignored.add(line.number);
+      continue;
+    }
+    if (hasStart) {
+      inBlock = true;
+      ignored.add(line.number);
+      continue;
+    }
+    if (hasEnd) {
+      inBlock = false;
+      ignored.add(line.number);
+      continue;
+    }
+    if (inBlock) {
+      ignored.add(line.number);
+    }
+  }
+  return ignored;
+}
 
 function commentOf(text, style, extension, state) {
   return style === 'text' ? null : getComment(text, style, extension, state);
@@ -290,6 +326,12 @@ export function checkFile(file, enabled) {
     return [];
   }
 
+  const fullLines = file.sourceLines || file.lines;
+  if (hasIgnoreFileMarker(fullLines)) {
+    return [];
+  }
+  const ignoredLines = findIgnoredLines(fullLines);
+
   const info = {
     path: file.path,
     style: language.style,
@@ -308,7 +350,7 @@ export function checkFile(file, enabled) {
 
   for (let i = 0; i < file.lines.length; i += 1) {
     const line = file.lines[i];
-    if (line.text.length > MAX_LINE_LENGTH || line.text.includes(IGNORE_MARKER)) {
+    if (line.text.length > MAX_LINE_LENGTH || line.text.includes(IGNORE_MARKER) || ignoredLines.has(line.number)) {
       continue;
     }
 

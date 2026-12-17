@@ -2,13 +2,12 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
-import { tracksMultilineStrings } from './comments.js';
+import { checkCommit, checkFile, hasIgnoreFileMarker, MAX_LINE_LENGTH } from './check.js';
 import { enabledRules, isIgnored, loadConfig } from './config.js';
 import { parseDiff } from './diff.js';
 import { hasGoGeneratedHeader } from './generated.js';
 import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommits, getDiffText, readSourceLines, requireCommits } from './git.js';
-import { getExtension, getLanguage, getRuleExtension } from './languages.js';
+import { getExtension, getLanguage } from './languages.js';
 import { scoreFindings } from './score.js';
 
 // Enough for a licence block and a `//go:build` line ahead of the marker.
@@ -71,34 +70,41 @@ export function runCheck(options) {
     commits = base ? getCommits(root, base.sha) : [];
   }
 
-  // A generated Go file is named by a comment line, not by its path, so the skip comes after
-  // the paths are known and the header has been read (#152).
-  files = files.filter((file) => {
-    if (getExtension(file.path) !== 'go') {
-      return true;
+  // A generated Go file or a file with a file-ignore marker is identified by its
+  // contents, not by its path, so the full file is read first.
+  const checkedFiles = [];
+  for (const file of files) {
+    const sourceLines = options.mode === 'all'
+      ? null
+      : readSourceLines(root, file.path, options.mode === 'staged');
+    const fullLines = sourceLines || file.lines;
+    if (getExtension(file.path) === 'go') {
+      const header = options.mode === 'all' ? file.lines : (sourceLines ? sourceLines.slice(0, HEADER_LINES) : headerLines(root, file));
+      if (hasGoGeneratedHeader(header)) {
+        continue;
+      }
     }
-    const lines = options.mode === 'all' ? file.lines : headerLines(root, file);
-    return !hasGoGeneratedHeader(lines);
-  });
+    if (hasIgnoreFileMarker(fullLines)) {
+      continue;
+    }
+    checkedFiles.push({ ...file, sourceLines });
+  }
 
   const findings = [];
-  for (const file of files) {
-    const sourceLines = options.mode !== 'all' && tracksMultilineStrings(getRuleExtension(file.path))
-      ? readSourceLines(root, file.path, options.mode === 'staged')
-      : null;
-    findings.push(...checkFile({ ...file, sourceLines }, enabled));
+  for (const file of checkedFiles) {
+    findings.push(...checkFile(file, enabled));
   }
   for (const commit of commits) {
     findings.push(...checkCommit(commit, enabled));
   }
 
-  const addedLines = countScannedLines(files);
+  const addedLines = countScannedLines(checkedFiles);
   const score = scoreFindings(findings, addedLines);
   return {
     base: base ? base.name : null,
     baseMissing,
     mode: options.mode,
-    files: files.length,
+    files: checkedFiles.length,
     addedLines,
     findings,
     score: score.score,
