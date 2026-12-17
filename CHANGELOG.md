@@ -7,6 +7,12 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `placeholder-value` flags unfilled template blanks in Markdown (`.md`, `.mdx`),
+  covering template GitHub/GitLab clone URLs, bracketed author or project blanks,
+  example contact addresses and repository URL tags, while leaving `CONTRIBUTING`
+  files, replacement instructions and code-style setup examples like
+  `export API_KEY=YOUR_API_KEY` alone ([#187](https://github.com/tisankanj/slop-check/issues/187)).
+
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
 

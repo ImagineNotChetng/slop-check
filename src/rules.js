@@ -113,6 +113,44 @@ const PLACEHOLDER_VALUES = [
 const ASSIGNED = /[=:(\[,]\s*$/;
 const PROSE_BEFORE = /[A-Za-z]{2,}[.!?,]?\s+$/;
 
+const MARKDOWN_EXTENSIONS = ['md', 'mdx'];
+
+const MARKDOWN_PLACEHOLDER_VALUES = [
+  /\b(?:github|gitlab)\.com[/:]your-?username\//i,
+  /\[\s*(?:your\s+(?:name|email|company)|project\s+name|insert\s+[^\]\n]+)\]/i,
+  /\byour-?email@example\.com\b/i,
+  /<(?:repository-url|your-repo-url)>/i,
+];
+
+// A Markdown line that tells the reader to replace a template value is an instruction,
+// not a blank left behind.
+const REPLACE_BEFORE = /\b(?:replac(?:e|ing)|substitut(?:e|ing)|instead of)\b/i;
+const REPLACE_AFTER = /\b(?:should|must|to|can|needs?\s+to)\s+be\s+(?:replaced|substituted|changed)\b/i;
+
+function isMarkdownFile(file) {
+  return MARKDOWN_EXTENSIONS.includes(file.extension);
+}
+
+function isContributingFile(file) {
+  const name = file.path.split('/').pop().toLowerCase();
+  return /^contributing(?:\.|$)/.test(name);
+}
+
+function isMarkdownPlaceholderValue(text) {
+  for (const pattern of MARKDOWN_PLACEHOLDER_VALUES) {
+    const match = pattern.exec(text);
+    if (match === null) {
+      continue;
+    }
+    const before = text.slice(0, match.index);
+    const after = text.slice(match.index + match[0].length);
+    if (!REPLACE_BEFORE.test(before) && !REPLACE_AFTER.test(after)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isPlaceholderValue(text) {
   for (const pattern of PLACEHOLDER_VALUES) {
     const match = pattern.exec(text);
@@ -612,8 +650,14 @@ export const RULES = [
     defaultOn: true,
     scope: 'line',
     message: 'Placeholder value left in real code.',
-    appliesTo: (file) => isCodeFile(file) && !file.isTest && !file.isExample,
-    check: (ctx) => !ctx.isCommentLine && isPlaceholderValue(ctx.text),
+    appliesTo: (file) => !file.isTest && !file.isExample
+      && (isCodeFile(file) || (isMarkdownFile(file) && !isContributingFile(file))),
+    check: (ctx) => {
+      if (isMarkdownFile(ctx.file)) {
+        return isMarkdownPlaceholderValue(ctx.text);
+      }
+      return !ctx.isCommentLine && isPlaceholderValue(ctx.text);
+    },
   },
   {
     id: 'restating-comment',
