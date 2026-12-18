@@ -347,6 +347,7 @@ slop-check [base]          check the current branch against base
   --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
+  --format gitlab          print a GitLab Code Quality report (JSON)
   --max-score <n>          exit 1 if the score is above n
   --fail-on <level>        exit 1 if any finding is high, medium or low
   --ignore <glob>          skip paths matching glob (repeatable)
@@ -368,6 +369,30 @@ Exit codes: `0` done, `1` score above `--max-score` or a finding at or above `--
 `maxScore` is the active score limit (`number` or `null`) and `passed` is `true` when the
 score does not exceed it. Each finding has `rule`, `weight`, `message`, and either `file`
 and `line` or `commit`.
+
+## GitLab Code Quality report
+
+`--format gitlab` prints a [Code Quality](https://docs.gitlab.com/ee/ci/testing/code_quality.html) report: one
+entry per file finding, with `description`, `check_name` (the rule id), `fingerprint` (a SHA-256 of rule,
+file, line and message), `severity` (`major` for weight 5 and above, `minor` for 2 and above, else `info`)
+and `location.path` with `location.lines.begin`. The fingerprint includes the line number, so a finding
+that moves to another line gets a new fingerprint.
+
+```yaml
+slop-check:
+  image: node:20
+  script:
+    # GitLab checks out only the pipeline's branch, so fetch the default branch and its history.
+    - git fetch --quiet origin "+refs/heads/$CI_DEFAULT_BRANCH:refs/remotes/origin/$CI_DEFAULT_BRANCH"
+    - git fetch --quiet --unshallow || true
+    - npx @tisankan/slop-check "origin/$CI_DEFAULT_BRANCH" --format gitlab > gl-code-quality-report.json
+  artifacts:
+    reports:
+      codequality: gl-code-quality-report.json
+```
+
+Commit-level findings have no file and line, so they are not in the report. `--format` cannot be combined
+with `--json` or `--badge`; use one of them per run.
 
 ## FAQ
 
@@ -470,8 +495,10 @@ Thank you to everyone who has made slop-check better:
 [Beehtrix](https://github.com/Beehtrix),
 [sync_riyansh](https://github.com/Riyanshverma),
 [Divyansh Gupta](https://github.com/Divyanshgupta2580),
-[Shivang Shukla](https://github.com/amshivang) and
-[Polly Labs](https://github.com/pollychen-lab).
+[Shivang Shukla](https://github.com/amshivang),
+[Polly Labs](https://github.com/pollychen-lab),
+[mizu](https://github.com/6Riemann9) and
+[musaaak](https://github.com/musaaak).
 
 Want your name here? Pick up a [good first issue](https://github.com/tisankanj/slop-check/labels/good%20first%20issue).
 If you have already contributed, starring the repo also helps other developers find it.

@@ -28,7 +28,7 @@ test('--version prints the package version', () => {
 test('--help lists every flag', () => {
   const { stdout, code } = run(tmpdir(), ['--help']);
   assert.equal(code, 0);
-  for (const flag of ['--staged', '--all', '--stdin', '--commit-msg', '--json', '--badge', '--max-score', '--fail-on', '--ignore', '--list-rules', '--explain', '--no-color', '--help', '--version']) {
+  for (const flag of ['--staged', '--all', '--stdin', '--commit-msg', '--json', '--badge', '--format', '--max-score', '--fail-on', '--ignore', '--list-rules', '--explain', '--no-color', '--help', '--version']) {
     assert.ok(stdout.includes(flag), flag);
   }
 });
@@ -114,6 +114,27 @@ test('an unknown flag exits 2', () => {
   const { code, stderr } = run(tmpdir(), ['--nope']);
   assert.equal(code, 2);
   assert.match(stderr, /^slop-check: /);
+});
+
+test('--format gitlab prints a GitLab Code Quality report', (t) => {
+  const { stdout, code } = run(makeDirtyBranch(t), ['--format', 'gitlab']);
+  assert.equal(code, 0);
+  const report = JSON.parse(stdout);
+  assert.ok(report.length > 0);
+  assert.ok(report.every((entry) => entry.check_name && entry.location.path));
+});
+
+test('an unknown --format, or --format with --json or --badge, exits 2', (t) => {
+  const dir = makeDirtyBranch(t);
+  const unknown = run(dir, ['--format', 'sarif']);
+  assert.equal(unknown.code, 2);
+  assert.equal(unknown.stderr, 'slop-check: unknown --format "sarif". Use --format gitlab.\n');
+  for (const flag of ['--json', '--badge']) {
+    const both = run(dir, ['--format', 'gitlab', flag]);
+    assert.equal(both.code, 2);
+    assert.equal(both.stderr, 'slop-check: use only one of --format, --json and --badge\n');
+  }
+  assert.equal(run(dir, ['--gitlab']).code, 2);
 });
 
 test('--staged and --all together exit 2', (t) => {

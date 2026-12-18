@@ -839,6 +839,8 @@ test('new-branch push and workflow_dispatch fail on a shallow clone with no defa
   const cases = [
     { eventName: 'push', event: { before: '0'.repeat(40), after: git(clone, 'rev-parse', 'HEAD').trim() } },
     { eventName: 'workflow_dispatch', event: {} },
+    // A real workflow_dispatch payload carries repository.default_branch.
+    { eventName: 'workflow_dispatch', event: { repository: { default_branch: 'main' } } },
   ];
   for (const { eventName, event } of cases) {
     const { env } = setup(t, { eventName, event, inputs: { 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' } });
@@ -877,6 +879,47 @@ test('new-branch push and workflow_dispatch check changes since origin/main on a
     assert.match(summary, /changes since origin\/main/, eventName);
     assert.match(summary, /empty-catch/, eventName);
   }
+});
+
+test('workflow_dispatch uses repository.default_branch when default branch is develop and origin/HEAD is unset (#220)', async (t) => {
+  const source = makeDirtyBranch(t);
+  git(source, 'branch', '-m', 'main', 'develop');
+  git(source, 'checkout', '-q', 'develop');
+  const work = makeTempDir(t, 'slop-check-dispatch-220-');
+  git(work, 'clone', '-q', `file://${source}`, 'full');
+  const clone = join(work, 'full');
+  git(clone, 'checkout', '-q', 'feature');
+  git(clone, 'remote', 'set-head', 'origin', '-d');
+  git(clone, 'branch', '-D', '-q', 'develop');
+
+  const event = {
+    ref: 'refs/heads/feature',
+    repository: { default_branch: 'develop' },
+  };
+  const { env } = setup(t, {
+    eventName: 'workflow_dispatch',
+    event,
+    inputs: { 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' },
+  });
+  const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
+  assert.deepEqual(result, { score: 25, failed: true });
+  const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+  assert.match(summary, /changes since origin\/develop/);
+  assert.match(summary, /empty-catch/);
+
+  // Shallow clone missing origin/develop fails with the fetch-depth hint.
+  git(work, 'clone', '-q', '--depth', '1', '--branch', 'feature', '--single-branch', `file://${source}`, 'shallow');
+  const shallow = join(work, 'shallow');
+  const shallowRun = setup(t, {
+    eventName: 'workflow_dispatch',
+    event,
+    inputs: { 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' },
+  });
+  const { result: shallowResult, output } = await captureStdout(() =>
+    runAction({ env: shallowRun.env, fetchFn: fakeFetch([]).fetchFn, cwd: shallow }),
+  );
+  assert.deepEqual(shallowResult, { score: null, failed: true, exitCode: 2 });
+  assert.match(output, /::error::.*base branch develop is not in this clone\. Use actions\/checkout with fetch-depth: 0, or set scope: all to check every file\./);
 });
 
 test('PR comment links each rule found once below the code block and omits links when clean', async (t) => {
