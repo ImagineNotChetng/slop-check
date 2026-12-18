@@ -658,6 +658,83 @@ test('.pre-commit-hooks.yaml defines a commit-msg hook whose entry works with ar
   assert.match(result.stdout, /buzzword/);
 });
 
+test('--path keeps only the files under that folder', (t) => {
+  const repo = makeRepo(t);
+  const dir = join(repo, 'packages/api');
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'a.js'), 'try {\n  run();\n} catch (e) {}\n');
+  writeFileSync(join(repo, 'packages/web/b.js'), 'try {\n  run();\n} catch (e) {}\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: two packages'], { cwd: repo });
+
+  const all = JSON.parse(run(repo, ['--all', '--json']).stdout);
+  assert.deepEqual([...new Set(all.findings.map((finding) => finding.file))].sort(), ['packages/api/a.js', 'packages/web/b.js']);
+
+  const scoped = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/api']).stdout);
+  assert.deepEqual([...new Set(scoped.findings.map((finding) => finding.file))], ['packages/api/a.js']);
+
+  // Paths are read from the folder the command runs in, and reported repo-relative.
+  const fromPackage = JSON.parse(run(dir, ['--all', '--json', '--path', '.']).stdout);
+  assert.deepEqual([...new Set(fromPackage.findings.map((finding) => finding.file))], ['packages/api/a.js']);
+
+  const pattern = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/*/b.js']).stdout);
+  assert.deepEqual([...new Set(pattern.findings.map((finding) => finding.file))], ['packages/web/b.js']);
+
+  assert.equal(spawnSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' }).stdout.includes('--path <path>'), true);
+});
+
+test('--path . at the repository root keeps every file', (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/a.js'), 'try {\n  run();\n} catch (e) {}\n');
+  writeFileSync(join(repo, 'top.js'), 'try {\n  run();\n} catch (e) {}\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: two files'], { cwd: repo });
+
+  const all = JSON.parse(run(repo, ['--all', '--json']).stdout);
+  const root = JSON.parse(run(repo, ['--all', '--json', '--path', '.']).stdout);
+  assert.deepEqual(
+    [...new Set(root.findings.map((finding) => finding.file))].sort(),
+    [...new Set(all.findings.map((finding) => finding.file))].sort(),
+  );
+});
+
+test('--path leaves out a commit that touches another folder', (t) => {
+  // A commit-message finding used to score even when the commit touched no selected
+  // file, so an unrelated package failed this one's gate.
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api'), { recursive: true });
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/a.js'), 'const a = 1;\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'chore: the two packages'], { cwd: repo });
+  spawnSync('git', ['checkout', '-q', '-b', 'feature'], { cwd: repo });
+  writeFileSync(join(repo, 'packages/web/b.js'), 'const b = 1;\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: supercharge web'], { cwd: repo });
+
+  const unscoped = JSON.parse(run(repo, ['--json']).stdout);
+  assert.ok(unscoped.score > 0, 'the commit message must score without --path');
+
+  const scoped = JSON.parse(run(repo, ['--json', '--path', 'packages/api']).stdout);
+  assert.equal(scoped.files, 0);
+  assert.equal(scoped.score, 0, 'a commit outside the selected path must not score');
+});
+
+test('--path with a wildcard folder keeps the files below it', (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api/src'), { recursive: true });
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/src/a.js'), 'try {\n  run();\n} catch (e) {}\n');
+  writeFileSync(join(repo, 'packages/web/b.js'), 'try {\n  run();\n} catch (e) {}\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: two packages'], { cwd: repo });
+
+  const scoped = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/*/src']).stdout);
+  assert.deepEqual([...new Set(scoped.findings.map((finding) => finding.file))], ['packages/api/src/a.js']);
+});
+
 test('--fail-on exits 1 on a high finding under any score limit', (t) => {
   const dir = makeDirtyBranch(t);
   const { code, stderr } = run(dir, ['--max-score', '100', '--fail-on', 'high']);
@@ -743,4 +820,66 @@ test('failOn in the config applies, the flag wins, and a non-string value exits 
   const bad = run(dir, []);
   assert.equal(bad.code, 2);
   assert.match(bad.stderr, /failOn/);
+});
+
+function findingFiles(result) {
+  return [...new Set(result.findings.filter((finding) => finding.file).map((finding) => finding.file))].sort();
+}
+
+test('--path reads * and ** like ignore does', (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api/src'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/src/a.js'), 'try {\n  run();\n} catch (e) {}\n');
+  writeFileSync(join(repo, 'top.js'), 'try {\n  run();\n} catch (e) {}\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: two files'], { cwd: repo });
+
+  // `**/` also stands for no folder at all, so it finds a file at the top.
+  const topFile = JSON.parse(run(repo, ['--all', '--json', '--path', '**/top.js']).stdout);
+  assert.deepEqual(findingFiles(topFile), ['top.js']);
+
+  // `*` stays inside one folder name, so it does not reach `packages/api/src/a.js`.
+  const oneFolder = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/*/a.js']).stdout);
+  assert.deepEqual(findingFiles(oneFolder), []);
+  const twoFolders = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/*/*/a.js']).stdout);
+  assert.deepEqual(findingFiles(twoFolders), ['packages/api/src/a.js']);
+});
+
+test('--path scores a commit that renamed a file out of the selected folder', (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api'), { recursive: true });
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/a.js'), 'const a = 1;\nconst b = 2;\nconst c = 3;\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'chore: the api package'], { cwd: repo });
+  spawnSync('git', ['checkout', '-q', '-b', 'feature'], { cwd: repo });
+  spawnSync('git', ['mv', 'packages/api/a.js', 'packages/web/a.js'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'refactor: supercharge packages'], { cwd: repo });
+
+  const fromApi = JSON.parse(run(repo, ['--json', '--path', 'packages/api']).stdout);
+  assert.ok(fromApi.findings.some((finding) => finding.commit), 'the commit removed a file the api package owned');
+});
+
+test('--path scores a commit whose file name git quotes', { skip: process.platform === 'win32' }, (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/seed.js'), 'const a = 1;\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'chore: the api package'], { cwd: repo });
+  spawnSync('git', ['checkout', '-q', '-b', 'feature'], { cwd: repo });
+  writeFileSync(join(repo, 'packages/api/a"b.js'), 'const q = 1;\n');
+  spawnSync('git', ['add', '.'], { cwd: repo });
+  spawnSync('git', ['commit', '-q', '-m', 'feat: supercharge api'], { cwd: repo });
+
+  const scoped = JSON.parse(run(repo, ['--json', '--path', 'packages/api']).stdout);
+  assert.ok(scoped.findings.some((finding) => finding.commit), 'a quoted file name must not hide its commit');
+});
+
+test('--path that matches no files says so on stderr and still exits 0', (t) => {
+  const repo = makeRepo(t);
+  const result = run(repo, ['--all', '--path', 'nope', '--max-score', '0']);
+  assert.equal(result.code, 0);
+  assert.match(result.stderr, /--path selected no files to check/);
+  const some = run(repo, ['--all', '--path', '.', '--max-score', '0']);
+  assert.doesNotMatch(some.stderr, /--path selected no files to check/);
 });

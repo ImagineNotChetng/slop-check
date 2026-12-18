@@ -3,13 +3,22 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, appendFileSync, mkdirSync, symlinkSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { runCheck } from '../src/run.js';
+import { makePathFilter, runCheck } from '../src/run.js';
 import { SlopCheckError } from '../src/git.js';
 import { makeTempDir } from './helpers.js';
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
+
+test('a wildcard --path does not backtrack on a long path', (t) => {
+  // One `.*` per `*` took seconds on a long nonmatching path, and the filter runs
+  // before every other one.
+  const dir = makeTempDir(t, 'slop-check-path-');
+  const filter = makePathFilter(dir, dir, ['**/**/**/**/x.js']);
+  const long = `${'a/'.repeat(25)}y.js`;
+  assert.equal(filter(long), false);
+});
 
 function makeRepo(t) {
   const dir = makeTempDir(t, 'slop-check-run-');

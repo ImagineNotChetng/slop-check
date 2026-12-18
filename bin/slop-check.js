@@ -26,6 +26,7 @@ Options:
   --max-score <n>          exit 1 if the score is above n
   --fail-on <level>        exit 1 if a finding is at or above high, medium or low
   --ignore <glob>          skip paths matching glob (repeatable)
+  --path <path>            check only this file or folder, or a glob (repeatable)
   --list-rules             print every rule with its weight and status
   --explain <rule>         explain a rule with examples
   --no-color               plain output (NO_COLOR is also respected)
@@ -44,6 +45,7 @@ const OPTIONS = {
   'max-score': { type: 'string' },
   'fail-on': { type: 'string' },
   ignore: { type: 'string', multiple: true },
+  path: { type: 'string', multiple: true },
   'list-rules': { type: 'boolean' },
   explain: { type: 'string' },
   'no-color': { type: 'boolean' },
@@ -292,11 +294,15 @@ function main() {
     mode = 'commit-msg';
   }
   const diffText = flags.stdin ? readFileSync(0, 'utf8') : undefined;
-  const result = runCheck({ cwd: process.cwd(), mode, ref: positionals[0], commitMsg: commitMsgFile, config, diffText });
+  const result = runCheck({ cwd: process.cwd(), mode, ref: positionals[0], commitMsg: commitMsgFile, config, diffText, paths: flags.path });
   if (result.baseMissing) {
     process.stderr.write(
       'slop-check: no base branch found, checking uncommitted changes only. Pass a base, for example: slop-check trunk\n',
     );
+  }
+  // A typo in `--path` would otherwise give a green gate that checked nothing.
+  if ((flags.path || []).length > 0 && result.files === 0) {
+    process.stderr.write('slop-check: --path selected no files to check\n');
   }
   const maxScore = flagMaxScore === null ? config.maxScore : flagMaxScore;
   const failOn = flagFailOn === null ? config.failOn : flagFailOn;

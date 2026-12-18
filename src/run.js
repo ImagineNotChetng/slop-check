@@ -1,13 +1,13 @@
 // The whole check in one call. The CLI and the GitHub Action both start here.
 
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
 import { tracksMultilineStrings } from './comments.js';
-import { enabledRules, isIgnored, loadConfig } from './config.js';
+import { enabledRules, globMatches, isIgnored, loadConfig } from './config.js';
 import { parseDiff } from './diff.js';
 import { hasGoGeneratedHeader } from './generated.js';
-import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommentPrefix, getCommits, getDiffText, readCommitMessage, readSourceLines, requireCommits, SlopCheckError } from './git.js';
+import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommentPrefix, getCommitFiles, getCommits, getDiffText, readCommitMessage, readSourceLines, requireCommits, SlopCheckError } from './git.js';
 import { getExtension, getLanguage, getRuleExtension } from './languages.js';
 import { scoreFindings } from './score.js';
 
@@ -68,6 +68,18 @@ function runCommitMessageCheck(options) {
   };
 }
 
+// `--path` values are read from the folder the command runs in, then compared with the
+// repo-relative names the report shows. A value keeps the file it names and every file in the
+// folder it names. `*` and `**` work as in `ignore`, through the same matcher.
+export function makePathFilter(root, cwd, paths = []) {
+  const patterns = paths.map((value) => relative(root, resolve(cwd, value)).split(sep).join('/'));
+  // No `--path`, or one that names the repository root, such as `--path .` there.
+  if (patterns.length === 0 || patterns.includes('')) {
+    return () => true;
+  }
+  return (path) => patterns.some((pattern) => globMatches(pattern, path) || globMatches(`${pattern}/**`, path));
+}
+
 export function runCheck(options) {
   if (options.mode === 'commit-msg') {
     return runCommitMessageCheck(options);
@@ -76,7 +88,8 @@ export function runCheck(options) {
   const root = isStdin ? options.cwd : findRepoRoot(options.cwd);
   const config = options.config || loadConfig(root);
   const enabled = enabledRules(config);
-  const isChecked = (path) => !isIgnored(path, config) && getLanguage(path) !== null;
+  const inPaths = makePathFilter(root, options.cwd, options.paths);
+  const isChecked = (path) => inPaths(path) && !isIgnored(path, config) && getLanguage(path) !== null;
 
   let base = null;
   let baseMissing = false;
@@ -127,7 +140,14 @@ export function runCheck(options) {
     const fileEnabled = hasOverrides ? enabledRules(config, file.path) : enabled;
     findings.push(...checkFile({ ...file, sourceLines }, fileEnabled));
   }
+  // A commit outside the selected paths is not this package's business: its message is
+  // scored only when it touched a selected file.
+  const hasPaths = (options.paths || []).length > 0;
+  const filesByCommit = hasPaths && base ? getCommitFiles(root, base.sha) : null;
   for (const commit of commits) {
+    if (filesByCommit && !(filesByCommit.get(commit.sha) || []).some(inPaths)) {
+      continue;
+    }
     findings.push(...checkCommit(commit, enabled));
   }
 

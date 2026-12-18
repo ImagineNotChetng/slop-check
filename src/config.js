@@ -80,7 +80,7 @@ function parseGlob(pattern) {
 // exponential time on a pattern such as `**/**/**/x`, and a pull request controls the
 // patterns in `.slopcheckrc.json` (#169). So this works from the last part back to the
 // first, and checks each part against each path position once.
-function globMatches(pattern, path) {
+export function globMatches(pattern, path) {
   let glob = parsedGlobs.get(pattern);
   if (!glob) {
     glob = parseGlob(pattern);
