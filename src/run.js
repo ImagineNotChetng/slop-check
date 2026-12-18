@@ -1,6 +1,6 @@
 // The whole check in one call. The CLI and the GitHub Action both start here.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
 import { tracksMultilineStrings } from './comments.js';
@@ -68,14 +68,24 @@ function runCommitMessageCheck(options) {
   };
 }
 
+// git reports the repository root with symlinks resolved, so the working folder is resolved
+// the same way before the two are compared (macOS keeps temp folders behind `/var`).
+function physicalPath(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 // `--path` values are read from the folder the command runs in. Scopes and file names are both
 // made absolute, so `--path ..` covers the checkout and a `*` in an ancestor folder, such as
 // `--path '../*/src'`, can match it. A value keeps the file it names and every file in the
 // folder it names. `*` and `**` work as in `ignore`, through the same matcher.
 export function makePathFilter(root, cwd, paths = []) {
   if (paths.length === 0) return () => true;
-  const base = resolve(root);
-  const patterns = paths.map((value) => resolve(cwd, value).split(sep).join('/'));
+  const base = resolve(physicalPath(root));
+  const patterns = paths.map((value) => resolve(physicalPath(cwd), value).split(sep).join('/'));
   if (patterns.includes('/')) return () => true;
   return (path) => {
     const target = (isAbsolute(path) ? resolve(path) : join(base, path)).split(sep).join('/');
@@ -133,8 +143,12 @@ export function runCheck(options) {
     const diffText = getDiffText(root, { mode: 'branch', base: base ? base.sha : null });
     files = parseDiff(diffText).filter((file) => isChecked(file.path));
     // A branch run reads the diff, so a file that was never added was not checked at all.
-    const seen = new Set(files.map((file) => file.path));
-    files = [...files, ...getUntrackedFiles(root, isChecked).filter((file) => !seen.has(file.path))];
+    // Only the CLI asks for this: in the Action an untracked file was made by an earlier
+    // workflow step, not written in the pull request.
+    if (options.untracked) {
+      const seen = new Set(files.map((file) => file.path));
+      files = [...files, ...getUntrackedFiles(root, isChecked).filter((file) => !seen.has(file.path))];
+    }
     commits = base ? getCommits(root, base.sha) : [];
   }
 

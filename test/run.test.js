@@ -690,16 +690,38 @@ function makeUntrackedRepo(t, ignoreLine) {
 
 test('branch mode checks untracked files', (t) => {
   const dir = makeUntrackedRepo(t);
-  const result = runCheck({ cwd: dir, mode: 'branch' });
+  const result = runCheck({ cwd: dir, mode: 'branch', untracked: true });
   assert.deepEqual([...new Set(result.findings.map((finding) => finding.file))], ['untracked.js']);
   assert.deepEqual(ruleIds(result), ['debug-leftover']);
 });
 
+test('the Action does not check untracked files a workflow step made', (t) => {
+  const dir = makeUntrackedRepo(t);
+  const head = git(dir, 'rev-parse', 'HEAD').trim();
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch', baseSha: head })), []);
+});
+
 test('branch mode skips untracked files that git ignores', (t) => {
   const dir = makeUntrackedRepo(t, 'untracked.js');
-  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch' })), []);
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch', untracked: true })), []);
 });
 
 test('staged mode still checks staged changes only', (t) => {
   const dir = makeUntrackedRepo(t);
-  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged' })), []);});
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged', untracked: true })), []);
+});
+
+test('--path from a working folder reached through a symlink still selects its files', { skip: process.platform === 'win32' }, (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api'), { recursive: true });
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/a.js'), 'debugger;\n');
+  writeFileSync(join(repo, 'packages/web/b.js'), 'debugger;\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'chore: two packages');
+  const link = join(makeTempDir(t, 'slop-check-link-'), 'checkout');
+  symlinkSync(repo, link);
+
+  const result = runCheck({ cwd: join(link, 'packages/api'), mode: 'all', paths: ['.'] });
+  assert.deepEqual([...new Set(result.findings.map((f) => f.file))], ['packages/api/a.js']);
+});
