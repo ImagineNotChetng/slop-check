@@ -339,6 +339,15 @@ describe('debug-leftover', () => {
       [20],
     );
   });
+  test('reads the whole file for a wrapper whose declaration is unchanged (#31)', () => {
+    const whole = ['<?php', 'class Collection', '{', '    public function dd(...$args)', '    {',
+      '        dd($this->items, ...$args);', '    }', '}', 'dd($user);'].map((text, index) => ({ number: index + 1, text }));
+    const changed = { path: 'a.php', lines: [whole[5], whole[8]], markerLines: whole };
+    assert.deepEqual(
+      checkFile(changed, ALL_RULES).filter((finding) => finding.rule === 'debug-leftover').map((finding) => finding.line),
+      [9],
+    );
+  });
   test('leaves prefixed PHP helpers alone (out of scope for #31)', () => {
     for (const line of ['dumpRawSql($sql);', 'ddRawSql($sql);', 'dumpSession($session);']) {
       assertClean('debug-leftover', 'a.php', line);

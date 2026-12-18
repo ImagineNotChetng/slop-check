@@ -394,8 +394,9 @@ function findRustTestLines(lines, comments) {
 }
 
 // PHP debug helpers (`dd`, `dump`) are the debug output themselves when they live in a
-// wrapper of the same name. Only a `function dd(` or `function dump(` line that this
-// change added can prove the wrapper, so a hidden declaration keeps the call flagged (#31).
+// wrapper of the same name. Only a `function dd(` or `function dump(` line can prove the
+// wrapper. It is read from the whole file when the caller has it; otherwise a declaration
+// outside the added lines keeps the call flagged (#31).
 const PHP_DEBUG_WRAPPER_START = /(?:^|[^\w$])(?:(?:public|protected|private|static|final|abstract)\s+)*function\s+&?\s*(dd|dump)\s*\(/i;
 const PHP_COMMENT_OR_BLOCK = /\/\/|\/\*|#/;
 
@@ -410,7 +411,8 @@ function phpCodeLine(text) {
 // Returns, for each added line, the same-name wrapper bodies that cover it. A body
 // runs from its opening `{` to the matching `}`, so a call after that brace on the
 // closing line is still outside. A gap in the added lines hides the end of the body,
-// so the wrapper is dropped there.
+// so the wrapper is dropped there. PHP heredocs, nowdocs and backtick strings are not
+// tracked, so a stray `{` in one keeps the wrapper open to the end of the file.
 function findPhpDebugWrappers(lines, comments) {
   const result = lines.map(() => []);
   const frames = [];
@@ -468,6 +470,18 @@ function findPhpDebugWrappers(lines, comments) {
   return result;
 }
 
+// In a diff the `function dd(` line is often unchanged. The whole file, when the caller
+// has it, still shows the wrapper, so an edit inside it is not flagged (#31).
+function readPhpDebugWrappers(file, info, comments) {
+  const whole = file.markerLines;
+  const matches = whole && file.lines.every(({ number, text }) => whole[number - 1]?.text === text);
+  if (!matches) {
+    return findPhpDebugWrappers(file.lines, comments);
+  }
+  const wrappers = findPhpDebugWrappers(whole, readComments(whole, info.style, info.extension));
+  return file.lines.map(({ number }) => wrappers[number - 1]);
+}
+
 function readAddedLineData(file, info, needsCode) {
   const useSource = file.sourceLines && file.lines.every(({ number, text }) => file.sourceLines[number - 1]?.text === text);
   const lines = useSource ? file.sourceLines : file.lines;
@@ -511,7 +525,7 @@ export function checkFile(file, allEnabled) {
   const rules = RULES.filter((rule) => rule.scope === 'line' && enabled.has(rule.id) && rule.appliesTo(info));
   const docRules = rules.filter((rule) => rule.appliesTo(docInfo));
   const comments = readAddedLineData(file, info, rules.some((rule) => rule.needsCode));
-  const debugWrappers = info.extension === 'php' ? findPhpDebugWrappers(file.lines, comments) : null;
+  const debugWrappers = info.extension === 'php' ? readPhpDebugWrappers(file, info, comments) : null;
   const testInfo = { ...info, isTest: true };
   const testRules = rules.filter((rule) => rule.appliesTo(testInfo));
   const testLines = info.extension === 'rs' && !info.isTest ? findRustTestLines(file.lines, comments) : new Set();
