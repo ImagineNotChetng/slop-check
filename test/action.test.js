@@ -957,3 +957,24 @@ test('inline annotations end with the rule docs link at the running version', as
   assert.ok(line, output);
   assert.ok(line.endsWith(` ${expectedUrl}`), line);
 });
+
+test('fail-on fails the job on a high finding even when the score is under max-score', async (t) => {
+  const { repo, env } = setup(t, { inputs: { 'INPUT_FAIL-ON': 'high', 'INPUT_MAX-SCORE': '100', INPUT_COMMENT: 'false' } });
+  const { output, result } = await captureStdout(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+  assert.deepEqual(result, { score: 25, failed: true });
+  assert.match(output, /::error::A high finding is at or above fail-on high\./);
+  assert.doesNotMatch(output, /is above max-score/);
+});
+
+test('fail-on passes when no finding reaches the level, and an unknown level fails with exit 2', async (t) => {
+  const { repo, env } = setup(t, { inputs: { 'INPUT_FAIL-ON': 'high', INPUT_COMMENT: 'false' } });
+  // Back to main, then one medium finding (narration-comment) and no high one.
+  git(repo, 'reset', '-q', '--hard', 'main');
+  commitFile(repo, 'm.js', "// I've added a guard so this doesn't crash\nif (!user) return null;\n");
+  const medium = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+  assert.equal(medium.failed, false);
+
+  const bad = setup(t, { inputs: { 'INPUT_FAIL-ON': 'urgent', INPUT_COMMENT: 'false' } });
+  const result = await quietly(() => runAction({ env: bad.env, fetchFn: fakeFetch([]).fetchFn, cwd: bad.repo }));
+  assert.deepEqual(result, { score: null, failed: true, exitCode: 2 });
+});

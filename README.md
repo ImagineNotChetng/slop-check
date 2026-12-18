@@ -133,6 +133,7 @@ on the [GitHub Marketplace](https://github.com/marketplace/actions/slop-check).
 | --- | --- | --- |
 | `scope` | `diff` | What to check. `diff` checks the changes since the base, as on a pull request. `all` checks every tracked file, which a `schedule` or `workflow_dispatch` run needs, since there is no diff there. |
 | `max-score` | empty | Fail the job when the score is above this whole number from 0 to 100. An empty input uses `maxScore` from `.slopcheckrc.json` if set. With neither limit set, scores do not fail the job. |
+| `fail-on` | empty | Fail the job when any finding is at or above this severity: `high`, `medium` or `low`, whatever the score. An empty input uses `failOn` from `.slopcheckrc.json` if set. Any other value fails the job. |
 | `working-directory` | empty | Folder inside the workspace that holds the repository to check, for a repository checked out with `actions/checkout` `path:`. It does not narrow the check to part of a repository: the whole repository that holds the folder is checked. A path outside the workspace fails the job. |
 | `comment` | `true` | Post one PR comment and update it on every push. Use `on-findings` to skip creating a comment on clean PRs while updating earlier reports, or `false` to disable comments. Takes `true`, `false` or `on-findings`, in any case; any other value fails the job. |
 | `annotations` | `true` | Show findings as inline annotations on the diff. Takes `true` or `false`, in any case; any other value fails the job. |
@@ -250,7 +251,7 @@ also why AI credit lines in commits are off by default: many teams require them.
 
 ## Config
 
-Optional `.slopcheckrc.json` in the repo root. Command line flags win over it. A broken config (bad JSON, a non-object, or an invalid `maxScore`) is a usage error: slop-check exits `2` instead of running with defaults. Unknown keys, unknown rule names, and a wrong type for `rules`, `ignore` or `overrides` only give a warning.
+Optional `.slopcheckrc.json` in the repo root. Command line flags win over it. A broken config (bad JSON, a non-object, or an invalid `maxScore` or `failOn`) is a usage error: slop-check exits `2` instead of running with defaults. Unknown keys, unknown rule names, and a wrong type for `rules`, `ignore` or `overrides` only give a warning.
 
 ```json
 {
@@ -260,7 +261,8 @@ Optional `.slopcheckrc.json` in the repo root. Command line flags win over it. A
     { "files": ["docs/**"], "rules": { "em-dash": "off" } },
     { "files": ["tools/dev-server/**"], "rules": { "debug-leftover": "off" } }
   ],
-  "maxScore": 30
+  "maxScore": 30,
+  "failOn": "high"
 }
 ```
 
@@ -349,6 +351,7 @@ slop-check [base]          check the current branch against base
   --badge                  print a README badge for this score
   --format gitlab          print a GitLab Code Quality report (JSON)
   --max-score <n>          exit 1 if the score is above n
+  --fail-on <level>        exit 1 if a finding is at or above high, medium or low
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
   --explain <rule>         explain a rule with examples
@@ -357,11 +360,17 @@ slop-check [base]          check the current branch against base
   -v, --version            show the version
 ```
 
-Exit codes: `0` done, `1` score above `--max-score`, `2` usage, git error, or a broken `.slopcheckrc.json`.
+`--fail-on <level>` (or `failOn` in the config) fails the run when any finding
+is at or above `high`, `medium` or `low`, whatever the score. A large pull
+request can hold one empty `catch` and still score under any limit a team
+picks; `--fail-on high` catches that case, and leaves the low rules alone.
 
-`--json` prints `{ score, label, maxScore, passed, base, mode, files, addedLines, findings }`.
-`maxScore` is the active score limit (`number` or `null`) and `passed` is `true` when the
-score does not exceed it. Each finding has `rule`, `weight`, `message`, and either `file`
+Exit codes: `0` done, `1` score above `--max-score` or a finding at or above `--fail-on`, `2` usage, git error, or a broken `.slopcheckrc.json`.
+
+`--json` prints `{ score, label, maxScore, failOn, passed, base, mode, files, addedLines, findings }`.
+`maxScore` is the active score limit (`number` or `null`), `failOn` is the active severity
+level (`"high"`, `"medium"`, `"low"` or `null`), and `passed` is `true` when the score does
+not exceed `maxScore` and no finding is at or above `failOn`. Each finding has `rule`, `weight`, `message`, and either `file`
 and `line` or `commit`.
 
 ## GitLab Code Quality report

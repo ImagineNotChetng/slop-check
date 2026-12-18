@@ -24,6 +24,7 @@ Options:
   --badge                  print a README badge for this score
   --format gitlab          print a GitLab Code Quality report (JSON)
   --max-score <n>          exit 1 if the score is above n
+  --fail-on <level>        exit 1 if a finding is at or above high, medium or low
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
   --explain <rule>         explain a rule with examples
@@ -41,6 +42,7 @@ const OPTIONS = {
   badge: { type: 'boolean' },
   format: { type: 'string' },
   'max-score': { type: 'string' },
+  'fail-on': { type: 'string' },
   ignore: { type: 'string', multiple: true },
   'list-rules': { type: 'boolean' },
   explain: { type: 'string' },
@@ -111,7 +113,7 @@ function parseMaxScore(value) {
   return number;
 }
 
-const VALUE_OPTIONS = new Set(['--max-score', '--ignore']);
+const VALUE_OPTIONS = new Set(['--max-score', '--ignore', '--fail-on']);
 
 // `--commit-msg` takes the file as a positional so pre-commit can run
 // `slop-check --commit-msg <user-args...> <file>`, while still allowing
@@ -162,6 +164,7 @@ function parseCliArgs(argv) {
   if (commitMsgCount > 1) {
     throw new SlopCheckError('use --commit-msg only once');
   }
+
   let parsed;
   try {
     parsed = parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: true });
@@ -169,6 +172,33 @@ function parseCliArgs(argv) {
     throw new SlopCheckError(`${error.message}. Run slop-check --help.`);
   }
   return { flags: parsed.values, positionals: parsed.positionals, inlineCommitMsg };
+}
+
+const SEVERITY_RANK = { low: 1, medium: 2, high: 3 };
+
+function parseFailOn(value) {
+  if (value === undefined) {
+    return null;
+  }
+  const level = value.trim().toLowerCase();
+  // `in` also finds inherited keys, so `--fail-on constructor` used a function as the
+  // threshold and the run always passed (codex P2 on #200).
+  if (!Object.hasOwn(SEVERITY_RANK, level)) {
+    throw new SlopCheckError('--fail-on must be high, medium or low');
+  }
+  return level;
+}
+
+// The worst finding in the run, or null when nothing was flagged.
+function worstSeverity(findings) {
+  let worst = null;
+  for (const finding of findings) {
+    const level = finding.weight >= 5 ? 'high' : finding.weight >= 3 ? 'medium' : 'low';
+    if (worst === null || SEVERITY_RANK[level] > SEVERITY_RANK[worst]) {
+      worst = level;
+    }
+  }
+  return worst;
 }
 
 function main() {
@@ -230,6 +260,7 @@ function main() {
   }
 
   const flagMaxScore = parseMaxScore(flags['max-score']);
+  const flagFailOn = parseFailOn(flags['fail-on']);
   let config;
   if (flags['commit-msg']) {
     config = loadConfigIfInRepo();
@@ -268,17 +299,24 @@ function main() {
     );
   }
   const maxScore = flagMaxScore === null ? config.maxScore : flagMaxScore;
-  const passed = maxScore === null || result.score <= maxScore;
+  const failOn = flagFailOn === null ? config.failOn : flagFailOn;
+  const worst = worstSeverity(result.findings);
+  const failOnHit = failOn !== null && worst !== null && SEVERITY_RANK[worst] >= SEVERITY_RANK[failOn];
+  const scoreLimitHit = maxScore !== null && result.score > maxScore;
+  const passed = !scoreLimitHit && !failOnHit;
+  if (failOnHit) {
+    process.stderr.write(`slop-check: a ${worst} finding is at or above --fail-on ${failOn}\n`);
+  }
 
   if (flags.format === 'gitlab') {
     process.stdout.write(formatGitlab(result));
   } else if (flags.json) {
-    process.stdout.write(formatJson(result, { maxScore, passed }));
+    process.stdout.write(formatJson(result, { maxScore, failOn, passed }));
   } else if (flags.badge) {
     process.stdout.write(`${badgeMarkdown(result.score, result.color)}\n`);
   } else {
     const color = Boolean(process.stdout.isTTY) && !flags['no-color'] && !process.env.NO_COLOR;
-    process.stdout.write(formatText(result, { color, maxScore, passed }));
+    process.stdout.write(formatText(result, { color, maxScore, passed, scoreLimitHit }));
   }
 
   return passed ? 0 : 1;

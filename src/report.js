@@ -106,7 +106,10 @@ export function formatText(result, options) {
   const scoreText = paint(`Slop score: ${result.score}/100  ${result.label}`, SCORE_COLORS[result.color], useColor);
   const summary = result.findings.length === 0 ? 'No slop found.' : countBySeverity(result.findings);
   out.push(scoreText, `${summary}  Run with --badge to add it to your README.`);
-  if (options.maxScore != null && options.passed === false) {
+  // `passed` is false for a --fail-on hit too, and that is not a score-limit
+  // failure: the caller says which one bit.
+  const overLimit = options.scoreLimitHit ?? (options.maxScore != null && options.passed === false);
+  if (options.maxScore != null && overLimit) {
     out.push(paint(`Score ${result.score} is above the limit of ${options.maxScore}.`, 'red', useColor));
   }
   out.push('');
@@ -143,11 +146,13 @@ export function formatGitlab(result) {
 
 export function formatJson(result, options = {}) {
   const maxScore = options.maxScore ?? null;
+  const failOn = options.failOn ?? null;
   const passed = options.passed ?? (maxScore === null || result.score <= maxScore);
   const output = {
     score: result.score,
     label: result.label,
     maxScore,
+    failOn,
     passed,
     base: result.base,
     mode: result.mode,

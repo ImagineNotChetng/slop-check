@@ -39,6 +39,11 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   1,000 lines, and supports `--rule <id>` to inspect each finding with its file and line, plus
   `--json` for machine-readable output ([#196](https://github.com/tisankanj/slop-check/issues/196)).
 
+- `--fail-on <high|medium|low>`, `failOn` in `.slopcheckrc.json` and a `fail-on` Action input fail
+  the run when any finding is at or above that severity, whatever the score. The flag wins over the
+  config, `--json` reports the active `failOn`, and `--max-score` still applies
+  ([#190](https://github.com/tisankanj/slop-check/issues/190)).
+
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
 
