@@ -76,6 +76,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
+- `debug-leftover` no longer flags `dd()` or `dump()` calls inside a PHP `function dd(`
+  or `function dump(` wrapper of the same name, while calls in unrelated functions or after
+  the wrapper still flag ([#31](https://github.com/tisankanj/slop-check/issues/31)).
+
 - `npm run calibrate` now caches cloned repositories in
   `node_modules/.cache/slop-check-calibrate/` instead of `.calibrate-cache/`, so `node --test`
   does not pick up test files inside the cloned repositories on Node 20. An existing
