@@ -127,9 +127,11 @@ function pickBase(eventName, event, root) {
     if (ref) {
       return { ref };
     }
-    throw new SlopCheckError(
-      `base branch ${defaultBranch} is not in this clone. Use actions/checkout with fetch-depth: 0.`,
-    );
+    // A manual run can check every file with scope: all instead (#121).
+    const hint = eventName === 'workflow_dispatch'
+      ? 'Use actions/checkout with fetch-depth: 0, or set scope: all to check every file.'
+      : 'Use actions/checkout with fetch-depth: 0.';
+    throw new SlopCheckError(`base branch ${defaultBranch} is not in this clone. ${hint}`);
   }
   if (event.merge_group?.base_sha) {
     return { baseSha: event.merge_group.base_sha };

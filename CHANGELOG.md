@@ -63,8 +63,8 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 - In the GitHub Action, `workflow_dispatch` now uses `repository.default_branch` from the event
   payload when picking the base branch, so repositories whose default branch is not `main` or
   `master` (such as `develop`) still diff against `origin/<default_branch>` when `origin/HEAD`
-  is unset, and fail with the `fetch-depth: 0` hint if that ref is missing from the clone
-  ([#220](https://github.com/tisankanj/slop-check/issues/220)).
+  is unset, and fail with a hint to use `fetch-depth: 0` or `scope: all` if that ref is missing
+  from the clone ([#220](https://github.com/tisankanj/slop-check/issues/220)).
 
 - An unknown rule id in a comma-separated `slop-check-ignore` list, such as a typo, no longer
   ends the list, so the known ids after it are still skipped. A space after that unknown word

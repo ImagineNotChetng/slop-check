@@ -839,6 +839,8 @@ test('new-branch push and workflow_dispatch fail on a shallow clone with no defa
   const cases = [
     { eventName: 'push', event: { before: '0'.repeat(40), after: git(clone, 'rev-parse', 'HEAD').trim() } },
     { eventName: 'workflow_dispatch', event: {} },
+    // A real workflow_dispatch payload carries repository.default_branch.
+    { eventName: 'workflow_dispatch', event: { repository: { default_branch: 'main' } } },
   ];
   for (const { eventName, event } of cases) {
     const { env } = setup(t, { eventName, event, inputs: { 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' } });
@@ -917,7 +919,7 @@ test('workflow_dispatch uses repository.default_branch when default branch is de
     runAction({ env: shallowRun.env, fetchFn: fakeFetch([]).fetchFn, cwd: shallow }),
   );
   assert.deepEqual(shallowResult, { score: null, failed: true, exitCode: 2 });
-  assert.match(output, /::error::.*base branch develop is not in this clone\. Use actions\/checkout with fetch-depth: 0\./);
+  assert.match(output, /::error::.*base branch develop is not in this clone\. Use actions\/checkout with fetch-depth: 0, or set scope: all to check every file\./);
 });
 
 test('PR comment links each rule found once below the code block and omits links when clean', async (t) => {
