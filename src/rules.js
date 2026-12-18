@@ -64,6 +64,13 @@ const DEBUG_PRINT_BY_EXTENSION = Object.fromEntries(
 
 const TYPESCRIPT_ESCAPES = [/\bas any\b/, /:\s*any\b(?![\w$])/];
 
+const LINT_ESCAPE_EXTENSIONS = [...JAVASCRIPT_EXTENSIONS, 'py', 'go', 'java', 'kt', 'kts', 'cs'];
+const ESLINT_BARE_DISABLE = /^eslint-disable(?:-(?:next-)?line)?(?:\s+--.*)?$/;
+const PYTHON_BARE_LINT_DISABLE = /^(?:noqa(?:\s*:)?\s*$|pylint:\s*disable\s*=\s*all(?:\s|$|,))/i;
+const GO_BARE_NOLINT = /^nolint(?::all)?(?:\s*\/\/.*)?$/;
+const JVM_SUPPRESS_ALL = /@SuppressWarnings\s*\(\s*(?:value\s*=\s*)?\{?\s*"all"\s*\}?\s*\)/i;
+const CSHARP_BARE_PRAGMA = /^\s*#pragma\s+warning\s+disable\s*$/;
+
 const HISTORY_CHANGE = /^(?:updated|changed|modified|refactored|replaced)\s+(?:to|from)\b/i;
 // A past participle also describes the state of a value ("Converted to UTC before we compare"),
 // so these three count as an edit only when they name what the edit is for.
@@ -497,6 +504,52 @@ function isRestatingComment(ctx) {
   return matched / words.length >= 0.75;
 }
 
+function isLintEscape(ctx) {
+  const ext = ctx.file.extension;
+  if (JAVASCRIPT_EXTENSIONS.includes(ext)) {
+    return ctx.comment !== null && ESLINT_BARE_DISABLE.test(ctx.comment);
+  }
+  if (ext === 'py') {
+    return ctx.comment !== null && PYTHON_BARE_LINT_DISABLE.test(ctx.comment);
+  }
+  if (ext === 'go') {
+    return ctx.comment !== null && GO_BARE_NOLINT.test(ctx.comment);
+  }
+  if (ctx.isCommentLine) {
+    return false;
+  }
+  const code = codeBeforeComment(ctx.text, '//').replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '');
+  if (ext === 'cs') {
+    return CSHARP_BARE_PRAGMA.test(code);
+  }
+  return JVM_SUPPRESS_ALL.test(code);
+}
+
+const FOCUSED_CALL = /(?<![\p{ID_Continue}$\u200c\u200d])(?:(?:test\s*\.\s*describe|describe|it|test|context|suite)(?:\s*\.\s*(?:concurrent|serial|parallel))*\s*\.\s*only(?:\s*\.\s*each)?|(fit|fdescribe))\s*\(/gu;
+
+// Jasmine's fit('name', fn) is a statement that opens with a quoted name. A test of a
+// library that exports its own fit(), such as `const scale = fit(box)`, is not a focus.
+function isJasmineFocus(code, match) {
+  const before = code.slice(0, match.index).trimEnd();
+  const after = code.slice(match.index + match[0].length).trimStart();
+  const startsStatement = before === '' || /[;{}]$/.test(before);
+  return startsStatement && (after === '' || after.startsWith('""'));
+}
+
+function isFocusedTest({ code }) {
+  for (const match of code.matchAll(FOCUSED_CALL)) {
+    const before = code.slice(0, match.index).trimEnd();
+    if (before.endsWith('.') || before.endsWith('#')) {
+      continue;
+    }
+    if (match[1] && !isJasmineFocus(code, match)) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 export const RULES = [
   {
     id: 'empty-catch',
@@ -506,6 +559,16 @@ export const RULES = [
     message: 'Error swallowed. Log it, handle it, or let it throw.',
     appliesTo: isCodeFile,
     check: isEmptyCatch,
+  },
+  {
+    id: 'focused-test',
+    weight: HIGH,
+    defaultOn: true,
+    scope: 'line',
+    needsCode: true,
+    message: 'Remove the test focus so the other tests run too.',
+    appliesTo: (file) => isCodeFile(file) && file.isTest && JAVASCRIPT_EXTENSIONS.includes(file.extension),
+    check: isFocusedTest,
   },
   {
     id: 'placeholder-code',
@@ -575,6 +638,15 @@ export const RULES = [
       }
       return !ctx.isCommentLine && matchesAny(withoutStrings(ctx.text), TYPESCRIPT_ESCAPES);
     },
+  },
+  {
+    id: 'lint-escape',
+    weight: LOW,
+    defaultOn: true,
+    scope: 'line',
+    message: 'Linter silenced without naming a rule. Name the rule or fix the warning.',
+    appliesTo: (file) => !file.isTest && LINT_ESCAPE_EXTENSIONS.includes(file.extension),
+    check: isLintEscape,
   },
   {
     id: 'change-history-comment',
