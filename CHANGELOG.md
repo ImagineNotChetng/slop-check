@@ -7,6 +7,29 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `placeholder-value` flags unfilled template blanks in Markdown (`.md`, `.mdx`),
+  covering template GitHub/GitLab clone URLs, bracketed author or project blanks,
+  example contact addresses and repository URL tags, while leaving `CONTRIBUTING`
+  files, replacement instructions and code-style setup examples like
+  `export API_KEY=YOUR_API_KEY` alone ([#187](https://github.com/tisankanj/slop-check/issues/187)).
+  An example address in quotes or after `mailto:` (a code sample), and any Markdown file with
+  `template` in its path (issue and pull request templates), are skipped too. The finding in
+  Markdown reads "Template blank left in the docs."
+- `placeholder-code` flags Kotlin `TODO()` calls (in `.kt` and `.kts`) and C#
+  `throw new NotImplementedException()` stubs (in `.cs`) outside test files
+  ([#188](https://github.com/tisankanj/slop-check/issues/188)).
+- Kotlin and C# test layouts are read as tests by every rule that skips tests: `CartTest.kt`,
+  `CartTests.cs`, `Cart.Tests/`, `Cart.UnitTests/` and the Kotlin source sets `androidTest`,
+  `commonTest`, `jvmTest` and the like ([#188](https://github.com/tisankanj/slop-check/issues/188)).
+- Kotlin raw strings (`"""`) are tracked across lines, so a `TODO()` or `// ...` line inside one
+  is not read as a stub or a comment ([#188](https://github.com/tisankanj/slop-check/issues/188)).
+- `slop-check-ignore-file` anywhere in a file skips the whole file, and
+  `slop-check-ignore-start` / `slop-check-ignore-end` skip the lines between them,
+  in branch, `--staged` and `--all` mode. Like `slop-check-ignore`, both markers take rule ids
+  (`slop-check-ignore-file empty-catch, debug-leftover`) to skip only those rules. A marker must
+  start a line or follow a comment opener, so prose that only names it does nothing. When every
+  file is skipped, the text report says so instead of only "Nothing to check"
+  ([#49](https://github.com/tisankanj/slop-check/issues/49)).
 - Branch mode in the CLI also checks untracked files that git does not ignore, so a file an
   assistant just wrote is scored before `git add`. The GitHub Action does not, since there an
   untracked file comes from an earlier workflow step
@@ -38,6 +61,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   `.pre-commit-hooks.yaml` ([#45](https://github.com/tisankanj/slop-check/issues/45)).
 - `focused-test` flags focused calls such as `it.only()` and `fdescribe()` in
   JavaScript and TypeScript test files ([#185](https://github.com/tisankanj/slop-check/issues/185)).
+- `placeholder-test` rule (medium weight, on by default, test files only) flags a test that cannot
+  fail: `expect(true).toBe(true)` and similar, an `it` or `test` with an empty body, and a
+  Python `def test_...` whose whole body is `assert True` or `pass`
+  ([#186](https://github.com/tisankanj/slop-check/issues/186)).
 - Support for Zig (`.zig`), Solidity (`.sol`), PowerShell (`.ps1`, `.psm1`) and Julia (`.jl`) files,
   including PowerShell `<# ... #>` and nested Julia `#= ... =#` block comments
   ([#195](https://github.com/tisankanj/slop-check/issues/195)).
@@ -76,6 +103,12 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
+- In `.jsx` and `.tsx` files, a backtick in JSX text is a character the page shows, not the
+  start of a template literal, so the comments below it are read again. Template literals in
+  code, in a `{...}` expression, after a type argument (`styled(Button)<Props>`) and after a
+  generic arrow function (`<T,>(x: T) => `) still carry to the next line. Text that is split
+  over several lines (`<p>`, the text, `</p>`) is not read yet
+  ([#181](https://github.com/tisankanj/slop-check/issues/181)).
 - `debug-leftover` no longer flags `dd()` or `dump()` calls inside a PHP `function dd(`
   or `function dump(` wrapper of the same name, while calls in unrelated functions or after
   the wrapper still flag ([#31](https://github.com/tisankanj/slop-check/issues/31)).

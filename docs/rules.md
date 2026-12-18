@@ -113,10 +113,12 @@ High. On by default.
 Catches comments such as `// ... existing code ...`, `// ... rest of the code`,
 `// ... (rest of the code remains the same)`, `// Rest of the code remains unchanged`,
 `// [existing code]`, `// ... keep the rest as is`, `// TODO: implement`,
-`// your code here` and `# implementation goes here`.
+`// your code here` and `# implementation goes here`. Also catches Kotlin `TODO()`
+stubs (in `.kt` and `.kts` files) and C# `throw new NotImplementedException()`
+stubs (in `.cs` files) outside test files.
 
-Why: these come from pasting a chat answer that only showed part of the file. The
-real code is missing.
+Why: these come from pasting a chat answer that only showed part of the file, or
+leaving an IDE-generated stub that compiles and fails at run time.
 
 ```js
 // Bad
@@ -129,6 +131,54 @@ export function saveUser(user) {
   return db.users.save(user);
 }
 ```
+
+```kotlin
+// Bad
+override fun load(): Cart = TODO("Not yet implemented")
+```
+
+```csharp
+// Bad
+public Cart Load()
+{
+    throw new NotImplementedException();
+}
+```
+
+## placeholder-test
+
+Medium. On by default. Test files only, in JavaScript, TypeScript and Python.
+
+Catches a test whose body cannot fail:
+
+- an assertion on the literal `true`: `expect(true).toBe(true)`,
+  `expect(true).toEqual(true)`, `expect(true).toBeTruthy()`;
+- an empty test body: `it('removes an item', () => {})`,
+  `test('adds', async () => {})`;
+- Python: a `def test_...` whose only line is `assert True`, or a one-line
+  `def test_total(): pass`. `assert True` in a helper, a fixture string or a test
+  with more lines is not flagged, and a `pass` on its own line is not read.
+
+Why: when an agent cannot make a test pass, it sometimes replaces the check with
+one that cannot fail, or empties the test. The suite stays green and the feature
+is not tested.
+
+```js
+// Bad
+it('removes an item', () => {
+  expect(true).toBe(true);
+});
+
+// Good
+it('removes an item', () => {
+  expect(cart.items).toEqual([]);
+});
+```
+
+`expect(result).toBe(true)`, `assert result` and `it.todo('...')` are not
+flagged: the first two compare a real value, and the third is Jest's own way to
+list a planned test. Dart is out of scope on purpose: `expect(true, isTrue)` is
+how many published Dart tests mark that a point was reached.
 
 ## catch-rethrow
 
@@ -340,16 +390,24 @@ user.passwordHash = await hashPassword(input.password);
 
 ## placeholder-value
 
-Medium. On by default. Skips markdown, test files, example files and files such
-as `.env.example` or `config.sample.json`. An example file is one named
+Medium. On by default. Skips test files, example files, `CONTRIBUTING` Markdown files
+and files such as `.env.example` or `config.sample.json`. An example file is one named
 `*.example.*` or `*.sample.*`, or any file inside an `example`, `examples`,
 `sample`, `samples`, `demo`, `demos` or `fixtures` folder. Folders under `java/`,
 `kotlin/`, `scala/` or `groovy/` are a package name, so `com/example/demo` is not one.
 
-Catches values like `your-api-key-here`, `YOUR_API_KEY`, `"<your-server-url>"`,
-`REPLACE_ME` and `"changeme"` in code.
+In code, catches values like `your-api-key-here`, `YOUR_API_KEY`,
+`"<your-server-url>"`, `REPLACE_ME` and `"changeme"`.
 
-Why: a placeholder that reaches main is a bug waiting for the first request.
+In Markdown (`.md`, `.mdx`), catches template blanks only:
+
+- `github.com/yourusername/`, `github.com/your-username/` and the same on `gitlab.com`;
+- `[Your Name]`, `[Your Email]`, `[Your Company]`, `[Project Name]` and `[Insert ...]`;
+- `your-email@example.com` and `youremail@example.com`;
+- `<repository-url>` and `<your-repo-url>`.
+
+Why: a placeholder in code is a bug waiting for the first request, and an unfilled
+template blank in a README ships broken instructions.
 
 ```js
 // Bad
@@ -358,6 +416,23 @@ const apiKey = 'your-api-key-here';
 // Good
 const apiKey = process.env.PAYMENTS_API_KEY;
 ```
+
+```markdown
+<!-- Bad -->
+git clone https://github.com/yourusername/cart.git
+Maintained by [Your Name] (your-email@example.com).
+
+<!-- Good -->
+git clone https://github.com/acme/cart.git
+Maintained by Jane Doe (jane@acme.example).
+```
+
+Not flagged in Markdown: setup steps like `export API_KEY=YOUR_API_KEY`, an example
+address in quotes or after `mailto:` (a code sample the reader fills in), any line
+in a `CONTRIBUTING` Markdown file (where `your-username` means the reader's own fork),
+any Markdown file with `template` in its path (`.github/PULL_REQUEST_TEMPLATE.md`,
+`.github/ISSUE_TEMPLATE/bug.md`, `templates/README.md`), and lines that tell the reader
+to replace the value. In Markdown the message reads "Template blank left in the docs."
 
 ## restating-comment
 

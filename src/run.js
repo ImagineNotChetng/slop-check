@@ -2,7 +2,7 @@
 
 import { readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
-import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
+import { checkCommit, checkFile, ignoredRulesForFile, MAX_LINE_LENGTH } from './check.js';
 import { tracksMultilineStrings } from './comments.js';
 import { enabledRules, globMatches, isIgnored, loadConfig } from './config.js';
 import { parseDiff } from './diff.js';
@@ -164,12 +164,22 @@ export function runCheck(options) {
 
   const hasOverrides = Boolean(config.overrides?.length);
   const findings = [];
+  const checkedFiles = [];
+  let ignoredFiles = 0;
   for (const file of files) {
-    const sourceLines = options.mode !== 'all' && !isStdin && tracksMultilineStrings(getRuleExtension(file.path))
+    // The whole file is read for the markers, so a marker on an unchanged line counts. Only
+    // languages that track multi-line strings pass it on as comment context.
+    const wholeFile = options.mode !== 'all' && !isStdin
       ? readSourceLines(root, file.path, options.mode === 'staged')
       : null;
+    if (ignoredRulesForFile(wholeFile || file.lines) === 'all') {
+      ignoredFiles += 1;
+      continue;
+    }
+    const sourceLines = tracksMultilineStrings(getRuleExtension(file.path)) ? wholeFile : null;
     const fileEnabled = hasOverrides ? enabledRules(config, file.path) : enabled;
-    findings.push(...checkFile({ ...file, sourceLines }, fileEnabled));
+    checkedFiles.push(file);
+    findings.push(...checkFile({ ...file, sourceLines, markerLines: wholeFile }, fileEnabled));
   }
   // A commit outside the selected paths is not this package's business: its message is
   // scored only when it touched a selected file.
@@ -182,13 +192,14 @@ export function runCheck(options) {
     findings.push(...checkCommit(commit, enabled));
   }
 
-  const addedLines = countScannedLines(files);
+  const addedLines = countScannedLines(checkedFiles);
   const score = scoreFindings(findings, addedLines);
   return {
     base: base ? base.name : null,
     baseMissing,
     mode: options.mode,
-    files: files.length,
+    files: checkedFiles.length,
+    ignoredFiles,
     addedLines,
     findings,
     score: score.score,
