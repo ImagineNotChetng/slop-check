@@ -7,6 +7,9 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `--format gitlab` prints a GitLab Code Quality report (JSON) with one entry per file finding.
+  `--format` cannot be combined with `--json` or `--badge`.
+
 - `lint-escape` rule (low weight, on by default, skips tests) flags bare lint suppressions
   that name no rule: `eslint-disable` / `eslint-disable-next-line` / `eslint-disable-line`
   in JavaScript and TypeScript, `# noqa` and `# pylint: disable=all` in Python, `//nolint`
