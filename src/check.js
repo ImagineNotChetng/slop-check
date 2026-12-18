@@ -479,7 +479,7 @@ export function checkFile(file, allEnabled) {
         continue;
       }
       if (contexts.some((ctx) => rule.check(ctx))) {
-        findings.push({ rule: rule.id, weight: rule.weight, message: rule.message, file: file.path, line: line.number });
+        findings.push({ rule: rule.id, weight: rule.weight, message: rule.messageFor?.(activeInfo) ?? rule.message, file: file.path, line: line.number });
       }
     }
   }

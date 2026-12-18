@@ -502,6 +502,22 @@ describe('placeholder-value', () => {
     assertClean('placeholder-value', 'examples/README.md', 'git clone https://github.com/yourusername/cart.git');
     assertClean('placeholder-value', 'test/README.md', 'Maintained by [Your Name]');
   });
+  test('leaves email samples in code and template files alone in Markdown (#187)', () => {
+    assertClean('placeholder-value', 'docs/push.md', "  '<mailto:your-email@example.com>',");
+    assertClean('placeholder-value', 'docs/push.md', 'subject: "mailto:your-email@example.com"');
+    assertClean('placeholder-value', 'docs/push.md', "const email = 'your-email@example.com';");
+    assertClean('placeholder-value', '.github/PULL_REQUEST_TEMPLATE.md', '[Insert a short summary here]');
+    assertClean('placeholder-value', '.github/ISSUE_TEMPLATE/bug.md', '**Describe the bug** [Insert description]');
+    assertClean('placeholder-value', 'templates/README.md', '# [Project Name]');
+    assertFlags('placeholder-value', 'README.md', 'Contact: your-email@example.com');
+    assertFlags('placeholder-value', 'README.md', 'Maintained by [Your Name] (your-email@example.com).');
+  });
+  test('words the finding for the docs when the file is Markdown (#187)', () => {
+    const markdown = checkFile({ path: 'README.md', lines: [{ number: 1, text: '# [Project Name]' }] }, new Set(['placeholder-value']));
+    assert.equal(markdown[0].message, 'Template blank left in the docs.');
+    const code = checkFile({ path: 'a.js', lines: [{ number: 1, text: "const key = 'YOUR_API_KEY';" }] }, new Set(['placeholder-value']));
+    assert.equal(code[0].message, 'Placeholder value left in real code.');
+  });
 });
 
 describe('emoji-in-code', () => {

@@ -220,7 +220,8 @@ const MARKDOWN_EXTENSIONS = ['md', 'mdx'];
 const MARKDOWN_PLACEHOLDER_VALUES = [
   /\b(?:github|gitlab)\.com[/:]your-?username\//i,
   /\[\s*(?:your\s+(?:name|email|company)|project\s+name|insert\s+[^\]\n]+)\]/i,
-  /\byour-?email@example\.com\b/i,
+  // An address in quotes or after mailto: sits in a code sample, where the reader fills it in.
+  /(?<!mailto:)(?<!['"`])\byour-?email@example\.com\b/i,
   /<(?:repository-url|your-repo-url)>/i,
 ];
 
@@ -231,6 +232,11 @@ const REPLACE_AFTER = /\b(?:should|must|to|can|needs?\s+to)\s+be\s+(?:replaced|s
 
 function isMarkdownFile(file) {
   return MARKDOWN_EXTENSIONS.includes(file.extension);
+}
+
+// Issue and pull request templates, and any file named template, hold blanks on purpose.
+function isTemplateFile(file) {
+  return /(?:^|[/_.-])templates?(?:[/_.-]|$)/.test(file.path.toLowerCase());
 }
 
 function isContributingFile(file) {
@@ -1016,8 +1022,9 @@ export const RULES = [
     defaultOn: true,
     scope: 'line',
     message: 'Placeholder value left in real code.',
+    messageFor: (file) => (isMarkdownFile(file) ? 'Template blank left in the docs.' : null),
     appliesTo: (file) => !file.isTest && !file.isExample
-      && (isCodeFile(file) || (isMarkdownFile(file) && !isContributingFile(file))),
+      && (isCodeFile(file) || (isMarkdownFile(file) && !isContributingFile(file) && !isTemplateFile(file))),
     check: (ctx) => {
       if (isMarkdownFile(ctx.file)) {
         return isMarkdownPlaceholderValue(ctx.text);

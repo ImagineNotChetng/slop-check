@@ -390,8 +390,8 @@ user.passwordHash = await hashPassword(input.password);
 
 ## placeholder-value
 
-Medium. On by default. Skips test files, example files, `CONTRIBUTING` files and
-files such as `.env.example` or `config.sample.json`. An example file is one named
+Medium. On by default. Skips test files, example files, `CONTRIBUTING` Markdown files
+and files such as `.env.example` or `config.sample.json`. An example file is one named
 `*.example.*` or `*.sample.*`, or any file inside an `example`, `examples`,
 `sample`, `samples`, `demo`, `demos` or `fixtures` folder. Folders under `java/`,
 `kotlin/`, `scala/` or `groovy/` are a package name, so `com/example/demo` is not one.
@@ -427,9 +427,12 @@ git clone https://github.com/acme/cart.git
 Maintained by Jane Doe (jane@acme.example).
 ```
 
-Not flagged in Markdown: setup steps like `export API_KEY=YOUR_API_KEY`, any line
-in a `CONTRIBUTING` file (where `your-username` means the reader's own fork), and
-lines that tell the reader to replace the value.
+Not flagged in Markdown: setup steps like `export API_KEY=YOUR_API_KEY`, an example
+address in quotes or after `mailto:` (a code sample the reader fills in), any line
+in a `CONTRIBUTING` Markdown file (where `your-username` means the reader's own fork),
+any Markdown file with `template` in its path (`.github/PULL_REQUEST_TEMPLATE.md`,
+`.github/ISSUE_TEMPLATE/bug.md`, `templates/README.md`), and lines that tell the reader
+to replace the value. In Markdown the message reads "Template blank left in the docs."
 
 ## restating-comment
 
