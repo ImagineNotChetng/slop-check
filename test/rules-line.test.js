@@ -512,6 +512,13 @@ describe('placeholder-value', () => {
     assertFlags('placeholder-value', 'README.md', 'Contact: your-email@example.com');
     assertFlags('placeholder-value', 'README.md', 'Maintained by [Your Name] (your-email@example.com).');
   });
+  test('leaves Mermaid node labels and reference links alone in Markdown (#187)', () => {
+    assertClean('placeholder-value', 'docs/flow.md', '  F --> G[insert row into the table]');
+    assertClean('placeholder-value', 'docs/flow.md', '  A[Project Name] --> B[Your Name]');
+    assertClean('placeholder-value', 'docs/links.md', 'See [the guide][Insert here].');
+    assertFlags('placeholder-value', 'README.md', '**Author:** [Your Name]');
+    assertFlags('placeholder-value', 'README.md', 'Contact:[Insert contact method]');
+  });
   test('words the finding for the docs when the file is Markdown (#187)', () => {
     const markdown = checkFile({ path: 'README.md', lines: [{ number: 1, text: '# [Project Name]' }] }, new Set(['placeholder-value']));
     assert.equal(markdown[0].message, 'Template blank left in the docs.');

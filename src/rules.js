@@ -219,7 +219,9 @@ const MARKDOWN_EXTENSIONS = ['md', 'mdx'];
 
 const MARKDOWN_PLACEHOLDER_VALUES = [
   /\b(?:github|gitlab)\.com[/:]your-?username\//i,
-  /\[\s*(?:your\s+(?:name|email|company)|project\s+name|insert\s+[^\]\n]+)\]/i,
+  // A bracket right after a word or a ] is a Mermaid node label (G[insert row]) or a
+  // reference link, not a blank.
+  /(?<![\w\]])\[\s*(?:your\s+(?:name|email|company)|project\s+name|insert\s+[^\]\n]+)\]/i,
   // An address in quotes or after mailto: sits in a code sample, where the reader fills it in.
   /(?<!mailto:)(?<!['"`])\byour-?email@example\.com\b/i,
   /<(?:repository-url|your-repo-url)>/i,
