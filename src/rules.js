@@ -63,13 +63,37 @@ function hasPlaceholderTestCall(code) {
   return false;
 }
 
-// Python: a body that is only `assert True`, or a one-line test that only
-// `pass`es. Both are read in test files only, where the corpus shows them, so a
-// control-flow `assert True` in ordinary code stays quiet.
-const PLACEHOLDER_TEST_LINES = [
-  /^\s*assert True\s*$/,
-  /^\s*def test_\w*\s*\([^)]*\)\s*(?:->\s*[^:]+)?:\s*pass\s*$/,
-];
+// Python: a `def test_...` whose whole body is `assert True` (#186). One line cannot tell
+// a test body from a helper, a fixture string or a test of a test runner, so the line
+// above must be the test header and the lines below must leave its body. A one-line
+// `def test_x(): pass` counts only at module or top-level class depth: deeper ones are
+// usually fixtures inside a test of unittest or pytest themselves. A `pass` body on its
+// own line is not read: skipped tests and abstract hooks are written that way by hand.
+const PYTHON_TEST_HEADER = /^(\s*)(?:async\s+)?def\s+test_\w*\s*\([^)]*\)\s*(?:->\s*[^:]+)?:\s*$/;
+const PYTHON_ONE_LINE_PASS = /^(\s*)(?:async\s+)?def\s+test_\w*\s*\([^)]*\)\s*(?:->\s*[^:]+)?:\s*pass\s*$/;
+const PYTHON_ONLY_STATEMENT = /^\s*assert True\s*$/;
+const MAX_ONE_LINE_TEST_INDENT = 4;
+
+function indentOf(text) {
+  return text.length - text.trimStart().length;
+}
+
+function isPlaceholderPythonTest(ctx) {
+  const code = codeBeforeComment(ctx.text, '#');
+  const oneLine = PYTHON_ONE_LINE_PASS.exec(code);
+  if (oneLine) {
+    return oneLine[1].length <= MAX_ONE_LINE_TEST_INDENT;
+  }
+  if (!PYTHON_ONLY_STATEMENT.test(code) || !ctx.previous) {
+    return false;
+  }
+  const header = PYTHON_TEST_HEADER.exec(codeBeforeComment(ctx.previous.text, '#'));
+  if (!header || indentOf(ctx.text) <= header[1].length) {
+    return false;
+  }
+  const below = ctx.lookahead.find((line) => line.text.trim() !== '');
+  return !below || indentOf(below.text) <= header[1].length;
+}
 
 const PLACEHOLDER_CODE = [
   /^(?:\.{3}|…)\s*[([]?\s*(?:existing|rest of|remaining|other|previous|unchanged|keep (?:the )?rest)\b/i,
@@ -809,7 +833,7 @@ export const RULES = [
       if (ctx.file.extension === 'py') {
         // A trailing `# smoke test` annotation must not hide the placeholder
         // (codex P2 on #199).
-        return matchesAny(codeBeforeComment(ctx.text, '#'), PLACEHOLDER_TEST_LINES);
+        return isPlaceholderPythonTest(ctx);
       }
       // A fixture string or a trailing comment can hold the same text, and neither
       // is a test that cannot fail (codex P2 on #199). The tracked JavaScript code

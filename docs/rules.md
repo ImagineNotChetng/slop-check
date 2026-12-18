@@ -140,8 +140,9 @@ Catches a test whose body cannot fail:
   `expect(true).toEqual(true)`, `expect(true).toBeTruthy()`;
 - an empty test body: `it('removes an item', () => {})`,
   `test('adds', async () => {})`;
-- Python: a body that is only `assert True`, or a test that only `pass`es, such as
-  `def test_total(): pass`.
+- Python: a `def test_...` whose only line is `assert True`, or a one-line
+  `def test_total(): pass`. `assert True` in a helper, a fixture string or a test
+  with more lines is not flagged, and a `pass` on its own line is not read.
 
 Why: when an agent cannot make a test pass, it sometimes replaces the check with
 one that cannot fail, or empties the test. The suite stays green and the feature

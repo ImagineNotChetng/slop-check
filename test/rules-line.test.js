@@ -694,16 +694,35 @@ describe('placeholder-test', () => {
     assertFlags('placeholder-test', 'test/cart.test.js', 'expect(true).toBeTruthy();');
     assertFlags('placeholder-test', 'test/cart.test.js', "it('removes an item', () => {});");
     assertFlags('placeholder-test', 'test/cart.test.js', "test('adds', async () => {})");
-    assertFlags('placeholder-test', 'test/test_cart.py', '    assert True');
     assertFlags('placeholder-test', 'test/test_cart.py', 'def test_total(): pass');
     // A trailing Python comment is an annotation, not a second statement (codex P2 on #199).
-    assertFlags('placeholder-test', 'test/test_cart.py', '    assert True  # smoke test');
     assertFlags('placeholder-test', 'test/test_cart.py', 'def test_total(): pass  # pending');
     // Executable code after a leading block comment must still be inspected (codex P2 on #199).
     assertFlags('placeholder-test', 'test/cart.test.js', "/* note */ it('x', () => {});");
     assertFlags('placeholder-test', 'test/cart.test.js', '/* note */ expect(true).toBe(true);');
     assertClean('placeholder-test', 'test/cart.test.js', '/* note */ expect(result).toBe(true);');
     assertClean('placeholder-test', 'test/cart.test.js', '/* expect(true).toBe(true); */');
+  });
+
+  test('flags a Python test whose whole body is assert True (#186)', () => {
+    const flagged = (lines) => assert.deepEqual(ruleIds('test/test_cart.py', lines), ['placeholder-test'], lines.join('\n'));
+    flagged(['def test_total():', '    assert True']);
+    flagged(['def test_total():', '    assert True  # smoke test']);
+    flagged(['async def test_total() -> None:', '    assert True', '', 'def test_other():', '    assert result']);
+    flagged(['class TestCart:', '    def test_total(self):', '        assert True', '', '    def test_other(self):', '        assert result']);
+  });
+
+  test('leaves assert True outside a test body, and a test with more in it, alone (#186)', () => {
+    const clean = (lines) => assert.deepEqual(ruleIds('test/test_cart.py', lines), [], lines.join('\n'));
+    clean(['def helper():', '    assert True']);
+    clean(['def simple_script():', '    assert True']);
+    clean(['source = """', 'assert True', '"""']);
+    clean(['assert True']);
+    clean(['def test_total():', '    try:', '        assert True', '    except AssertionError:', '        fail()']);
+    clean(['def test_total():', '    setup()', '    assert True']);
+    clean(['def test_total():', '    assert True', '', '    assert result']);
+    clean(['    @unittest.skip("later")', '    def test_total(self):', '        pass']);
+    clean(['class Loader:', '    def test_total(self):', '        class Case:', '            def test_1(self): pass']);
   });
 
   test('does not stall on a test name full of escapes (#186)', () => {

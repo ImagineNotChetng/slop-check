@@ -466,7 +466,10 @@ export function checkFile(file, allEnabled) {
       activeInfo = testInfo;
       activeRules = testRules;
     }
-    const baseCtx = { text: line.text, ...comments[i], previousIsComment, next, lookahead: readLookahead(file.lines, comments, i), file: activeInfo };
+    // The line right above, when this change added it too. A rule that reads a header (a
+    // Python `def test_...:`) needs it; unlike `next` it carries no comment data.
+    const above = previous && previous.number === line.number - 1 ? { number: previous.number, text: previous.text } : null;
+    const baseCtx = { text: line.text, ...comments[i], previousIsComment, previous: above, next, lookahead: readLookahead(file.lines, comments, i), file: activeInfo };
     const lineComments = comments[i].comments;
     const contexts = lineComments && lineComments.length > 1
       ? lineComments.map((comment) => ({ ...baseCtx, comment }))
