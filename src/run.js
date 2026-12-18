@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { checkCommit, checkFile, MAX_LINE_LENGTH } from './check.js';
 import { tracksMultilineStrings } from './comments.js';
-import { enabledRules, isIgnored, loadConfig } from './config.js';
+import { enabledRules, globMatches, isIgnored, loadConfig } from './config.js';
 import { parseDiff } from './diff.js';
 import { hasGoGeneratedHeader } from './generated.js';
 import { defaultBaseRef, findBase, findBaseFromSha, findRepoRoot, getAllFiles, getCommentPrefix, getCommitFiles, getCommits, getDiffText, getUntrackedFiles, readCommitMessage, readSourceLines, requireCommits, SlopCheckError } from './git.js';
@@ -68,75 +68,21 @@ function runCommitMessageCheck(options) {
   };
 }
 
-// `--path` values are read from the folder the command runs in, then compared with the
-// repo-relative names the report shows. A `*` stands for any run of characters.
-//
-// A regular expression with one `.*` per `*` backtracks exponentially on a long
-// nonmatching path, and `inPaths` runs before every other filter, so a short path could
-// stall the whole scan. The star is matched with the usual linear two-pointer scan
-// instead (codex P2 on #176).
-function wildcardMatch(pattern, path) {
-  let p = 0;
-  let s = 0;
-  let star = -1;
-  let mark = 0;
-
-  while (s < path.length) {
-    if (p < pattern.length && pattern[p] === path[s]) {
-      p += 1;
-      s += 1;
-    } else if (p < pattern.length && pattern[p] === '*') {
-      star = p;
-      mark = s;
-      p += 1;
-    } else if (star !== -1) {
-      mark += 1;
-      s = mark;
-      p = star + 1;
-    } else {
-      return false;
-    }
-  }
-
-  while (p < pattern.length && pattern[p] === '*') {
-    p += 1;
-  }
-
-  return p === pattern.length;
-}
-
-// A matched folder covers everything below it, so each ancestor of the path is tried
-// too: `packages/*/src` selects `packages/api/src/a.js`, not only a file named `src`.
-function patternSelects(pattern, path) {
-  if (!pattern.includes('*')) {
-    const prefix = pattern.endsWith('/') ? pattern : `${pattern}/`;
-    return path === pattern || path.startsWith(prefix);
-  }
-
-  let candidate = path;
-  for (;;) {
-    if (wildcardMatch(pattern, candidate)) {
-      return true;
-    }
-    const cut = candidate.lastIndexOf('/');
-    if (cut <= 0) {
-      return false;
-    }
-    candidate = candidate.slice(0, cut);
-  }
-}
-
+// `--path` values are read from the folder the command runs in. Scopes and file names are both
+// made absolute, so `--path ..` covers the checkout and a `*` in an ancestor folder, such as
+// `--path '../*/src'`, can match it. A value keeps the file it names and every file in the
+// folder it names. `*` and `**` work as in `ignore`, through the same matcher.
 export function makePathFilter(root, cwd, paths = []) {
   if (paths.length === 0) return () => true;
   const base = resolve(root);
-  // Keep scopes absolute so `--path ..` covers the checkout and a wildcard in an
-  // ancestor component such as `--path '../*/src'` or `/tmp/*/src` can match it.
   const patterns = paths.map((value) => resolve(cwd, value).split(sep).join('/'));
+  if (patterns.includes('/')) return () => true;
   return (path) => {
     const target = (isAbsolute(path) ? resolve(path) : join(base, path)).split(sep).join('/');
-    return patterns.some((pattern) => patternSelects(pattern, target));
+    return patterns.some((pattern) => globMatches(pattern, target) || globMatches(`${pattern}/**`, target));
   };
 }
+
 export function runCheck(options) {
   if (options.mode === 'commit-msg') {
     return runCommitMessageCheck(options);
@@ -212,10 +158,11 @@ export function runCheck(options) {
     findings.push(...checkFile({ ...file, sourceLines }, fileEnabled));
   }
   // A commit outside the selected paths is not this package's business: its message is
-  // scored only when it touched a selected file (codex P2 on #176).
+  // scored only when it touched a selected file.
   const hasPaths = (options.paths || []).length > 0;
+  const filesByCommit = hasPaths && base ? getCommitFiles(root, base.sha) : null;
   for (const commit of commits) {
-    if (hasPaths && !getCommitFiles(root, commit.sha).some(inPaths)) {
+    if (filesByCommit && !(filesByCommit.get(commit.sha) || []).some(inPaths)) {
       continue;
     }
     findings.push(...checkCommit(commit, enabled));
