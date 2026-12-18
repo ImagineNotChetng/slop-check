@@ -134,6 +134,10 @@ const DEBUG_BY_EXTENSION = {
   php: /(?<!\bfunction\s+)(?<![\w$>:])\b(?:var_dump|dd|dump)\s*\(/i,
 };
 
+// Each PHP debug call on a line, with its name, to tell a call covered by a same-name
+// wrapper from one that is not (#31).
+const PHP_DEBUG_CALL = /(?<!\bfunction\s+)(?<![\w$>:])\b(var_dump|dd|dump)\s*\(/gi;
+
 // Plain print calls whose first string starts with a debugging word. For `debug`
 // and `here`, only a string that is just the word (`"here"`, `"HERE 2"`,
 // `"debug {}"`) or the word followed by `:` or `=` (`"debug: " + user`) counts,
@@ -531,6 +535,29 @@ export function withoutJsxTextLines(codes, extension) {
 
 function withoutJsxText(code, extension) {
   return withoutJsxTextLines([code], extension)[0];
+}
+
+// Blank out string contents without moving columns, so a match index still lines up
+// with the wrapper bodies check.js finds.
+function maskStrings(text) {
+  return text.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, (literal) => ' '.repeat(literal.length));
+}
+
+// A wrapper only hides a call of its own name. `var_dump` and a call to the other
+// helper inside it are still debug output.
+function isPhpDebugCallOutsideWrapper(code, wrappers) {
+  for (const match of code.matchAll(PHP_DEBUG_CALL)) {
+    const name = match[1].toLowerCase();
+    if (name === 'var_dump') {
+      return true;
+    }
+    const covered = wrappers?.some((wrapper) => wrapper.name === name
+      && match.index >= wrapper.start && match.index < wrapper.end);
+    if (!covered) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Cuts off a trailing comment but keeps string contents, so `"debug: #{x}"` in
@@ -958,8 +985,13 @@ export const RULES = [
       if (ctx.file.extension === 'py') {
         return pattern.test(ctx.text.split('#')[0]);
       }
-      const code = withoutStrings(ctx.text).split(marker)[0];
-      return pattern.test(code);
+      const code = ctx.file.extension === 'php'
+        ? maskStrings(ctx.text).split(marker)[0]
+        : withoutStrings(ctx.text).split(marker)[0];
+      if (!pattern.test(code)) {
+        return false;
+      }
+      return ctx.file.extension !== 'php' || isPhpDebugCallOutsideWrapper(code, ctx.debugWrappers);
     },
   },
   {

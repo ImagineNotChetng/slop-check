@@ -393,6 +393,95 @@ function findRustTestLines(lines, comments) {
   return marked;
 }
 
+// PHP debug helpers (`dd`, `dump`) are the debug output themselves when they live in a
+// wrapper of the same name. Only a `function dd(` or `function dump(` line can prove the
+// wrapper. It is read from the whole file when the caller has it; otherwise a declaration
+// outside the added lines keeps the call flagged (#31).
+const PHP_DEBUG_WRAPPER_START = /(?:^|[^\w$])(?:(?:public|protected|private|static|final|abstract)\s+)*function\s+&?\s*(dd|dump)\s*\(/i;
+const PHP_COMMENT_OR_BLOCK = /\/\/|\/\*|#/;
+
+// Blanks strings and cuts a line comment without moving columns, so a wrapper's
+// braces line up with the text the rule reads.
+function phpCodeLine(text) {
+  const blanked = text.replace(/(['"])(?:\\.|(?!\1)[^\\])*\1/g, (literal) => ' '.repeat(literal.length));
+  const commentAt = blanked.search(PHP_COMMENT_OR_BLOCK);
+  return commentAt === -1 ? blanked : blanked.slice(0, commentAt);
+}
+
+// Returns, for each added line, the same-name wrapper bodies that cover it. A body
+// runs from its opening `{` to the matching `}`, so a call after that brace on the
+// closing line is still outside. A gap in the added lines hides the end of the body,
+// so the wrapper is dropped there. PHP heredocs, nowdocs and backtick strings are not
+// tracked, so a stray `{` in one keeps the wrapper open to the end of the file.
+function findPhpDebugWrappers(lines, comments) {
+  const result = lines.map(() => []);
+  const frames = [];
+  let depth = 0;
+  let pending = null;
+  let pendingStart = 0;
+  let previousNumber = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (previousNumber !== null && line.number !== previousNumber + 1) {
+      frames.length = 0;
+      depth = 0;
+      pending = null;
+    }
+    previousNumber = line.number;
+    if (comments[i].isCommentLine) {
+      continue;
+    }
+    const code = phpCodeLine(line.text);
+    const intervals = result[i];
+    for (const frame of frames) {
+      frame.current = { name: frame.name, start: 0, end: code.length };
+      intervals.push(frame.current);
+    }
+    if (pending !== null) {
+      pendingStart = 0;
+    } else {
+      const start = PHP_DEBUG_WRAPPER_START.exec(code);
+      if (start) {
+        pending = start[1].toLowerCase();
+        pendingStart = start.index;
+      }
+    }
+    for (let at = 0; at < code.length; at += 1) {
+      const char = code[at];
+      if (char === ';' && pending !== null && at >= pendingStart) {
+        pending = null;
+      } else if (char === '{') {
+        if (pending !== null && at >= pendingStart) {
+          const current = { name: pending, start: at, end: code.length };
+          intervals.push(current);
+          frames.push({ name: pending, base: depth, current });
+          pending = null;
+        }
+        depth += 1;
+      } else if (char === '}') {
+        depth -= 1;
+        while (frames.length > 0 && frames[frames.length - 1].base === depth) {
+          frames.pop().current.end = at;
+        }
+      }
+    }
+  }
+  return result;
+}
+
+// In a diff the `function dd(` line is often unchanged. The whole file, when the caller
+// has it, still shows the wrapper, so an edit inside it is not flagged (#31).
+function readPhpDebugWrappers(file, info, comments) {
+  const whole = file.markerLines;
+  const matches = whole && file.lines.every(({ number, text }) => whole[number - 1]?.text === text);
+  if (!matches) {
+    return findPhpDebugWrappers(file.lines, comments);
+  }
+  const wrappers = findPhpDebugWrappers(whole, readComments(whole, info.style, info.extension));
+  return file.lines.map(({ number }) => wrappers[number - 1]);
+}
+
 function readAddedLineData(file, info, needsCode) {
   const useSource = file.sourceLines && file.lines.every(({ number, text }) => file.sourceLines[number - 1]?.text === text);
   const lines = useSource ? file.sourceLines : file.lines;
@@ -436,6 +525,7 @@ export function checkFile(file, allEnabled) {
   const rules = RULES.filter((rule) => rule.scope === 'line' && enabled.has(rule.id) && rule.appliesTo(info));
   const docRules = rules.filter((rule) => rule.appliesTo(docInfo));
   const comments = readAddedLineData(file, info, rules.some((rule) => rule.needsCode));
+  const debugWrappers = info.extension === 'php' ? readPhpDebugWrappers(file, info, comments) : null;
   const testInfo = { ...info, isTest: true };
   const testRules = rules.filter((rule) => rule.appliesTo(testInfo));
   const testLines = info.extension === 'rs' && !info.isTest ? findRustTestLines(file.lines, comments) : new Set();
@@ -469,7 +559,7 @@ export function checkFile(file, allEnabled) {
     // The line right above, when this change added it too. A rule that reads a header (a
     // Python `def test_...:`) needs it; unlike `next` it carries no comment data.
     const above = previous && previous.number === line.number - 1 ? { number: previous.number, text: previous.text } : null;
-    const baseCtx = { text: line.text, ...comments[i], previousIsComment, previous: above, next, lookahead: readLookahead(file.lines, comments, i), file: activeInfo };
+    const baseCtx = { text: line.text, ...comments[i], previousIsComment, previous: above, next, lookahead: readLookahead(file.lines, comments, i), file: activeInfo, debugWrappers: debugWrappers ? debugWrappers[i] : null };
     const lineComments = comments[i].comments;
     const contexts = lineComments && lineComments.length > 1
       ? lineComments.map((comment) => ({ ...baseCtx, comment }))

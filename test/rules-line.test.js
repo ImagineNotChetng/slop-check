@@ -283,6 +283,76 @@ describe('debug-leftover', () => {
     const docExample = ['/**', '@example', "console.log('Ky error occurred:', error.message);", '*/'];
     assert.ok(!ruleIds('a.ts', docExample).includes('debug-leftover'));
   });
+  test('does not flag dd() or dump() inside a same-name wrapper (#31)', () => {
+    function phpDebugLines(lines) {
+      const file = { path: 'a.php', lines: lines.map((text, index) => ({ number: index + 1, text })) };
+      return checkFile(file, ALL_RULES).filter((finding) => finding.rule === 'debug-leftover').map((finding) => finding.line);
+    }
+    for (const lines of [
+      ['function dd($value) {', '    dd($value);', '}'],
+      ['public function dd($value): void', '{', '    dd($value);', '}'],
+      ['static function dump($value)', '{', '    dump($value);', '}'],
+      ['protected static function dump($value): array {', '    if ($value) {', '        dump($value);', '    }', '    return $value;', '}'],
+      // Multi-line signature and a brace inside a string in the body.
+      ['public static function dump(', '    $value,', '): void {', '    $brace = "}";', '    dump($value);', '}'],
+      ['public function dd($value) { dd($value); }'],
+    ]) {
+      assert.deepEqual(phpDebugLines(lines), [], lines.join('\n'));
+    }
+  });
+  test('keeps flagging dd() and dump() outside a same-name wrapper (#31)', () => {
+    function phpDebugLines(lines) {
+      const file = { path: 'a.php', lines: lines.map((text, index) => ({ number: index + 1, text })) };
+      return checkFile(file, ALL_RULES).filter((finding) => finding.rule === 'debug-leftover').map((finding) => finding.line);
+    }
+    // Inside unrelated functions.
+    assert.deepEqual(
+      phpDebugLines(['function foo($user) {', '    dd($user);', '}', 'function bar($user) {', '    dump($user);', '}']),
+      [2, 5],
+    );
+    // After the wrapper closes, while var_dump inside it still counts.
+    assert.deepEqual(
+      phpDebugLines(['function dd($value) {', '    var_dump($value);', '}', 'dd($user);',
+        'function dump($value) {', '    return $value;', '}', 'dump($user);']),
+      [2, 4, 8],
+    );
+    // The other helper is not covered by the wrapper.
+    assert.deepEqual(phpDebugLines(['function dd($value) {', '    dump($value);', '}']), [2]);
+    assert.deepEqual(phpDebugLines(['function dump($value) {', '    dd($value);', '}']), [2]);
+    // A call after the closing brace on the same line.
+    assert.deepEqual(phpDebugLines(['function dd($value) { return $value; } dd($user);']), [1]);
+    // A body-less declaration does not hide the call below it.
+    assert.deepEqual(phpDebugLines(['abstract function dd($value);', 'dd($user);']), [2]);
+    // A call whose declaration line is not among the added lines.
+    assert.deepEqual(phpDebugLines(['    dd($user);', '    dump($user);']), [1, 2]);
+    // A gap in the added lines hides where the wrapper ended, so flag conservatively.
+    const gapped = {
+      path: 'a.php',
+      lines: [
+        { number: 10, text: 'function dd($value) {' },
+        { number: 11, text: '    dd($value);' },
+        { number: 20, text: 'dd($user);' },
+      ],
+    };
+    assert.deepEqual(
+      checkFile(gapped, ALL_RULES).filter((finding) => finding.rule === 'debug-leftover').map((finding) => finding.line),
+      [20],
+    );
+  });
+  test('reads the whole file for a wrapper whose declaration is unchanged (#31)', () => {
+    const whole = ['<?php', 'class Collection', '{', '    public function dd(...$args)', '    {',
+      '        dd($this->items, ...$args);', '    }', '}', 'dd($user);'].map((text, index) => ({ number: index + 1, text }));
+    const changed = { path: 'a.php', lines: [whole[5], whole[8]], markerLines: whole };
+    assert.deepEqual(
+      checkFile(changed, ALL_RULES).filter((finding) => finding.rule === 'debug-leftover').map((finding) => finding.line),
+      [9],
+    );
+  });
+  test('leaves prefixed PHP helpers alone (out of scope for #31)', () => {
+    for (const line of ['dumpRawSql($sql);', 'ddRawSql($sql);', 'dumpSession($session);']) {
+      assertClean('debug-leftover', 'a.php', line);
+    }
+  });
 });
 
 describe('type-escape', () => {
