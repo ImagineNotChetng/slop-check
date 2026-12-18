@@ -60,6 +60,18 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
+- `npm run calibrate` now caches cloned repositories in
+  `node_modules/.cache/slop-check-calibrate/` instead of `.calibrate-cache/`, so `node --test`
+  does not pick up test files inside the cloned repositories on Node 20. An existing
+  `.calibrate-cache/` folder can be deleted
+  ([#227](https://github.com/tisankanj/slop-check/issues/227)).
+
+- In the GitHub Action, `workflow_dispatch` now uses `repository.default_branch` from the event
+  payload when picking the base branch, so repositories whose default branch is not `main` or
+  `master` (such as `develop`) still diff against `origin/<default_branch>` when `origin/HEAD`
+  is unset, and fail with a hint to use `fetch-depth: 0` or `scope: all` if that ref is missing
+  from the clone ([#220](https://github.com/tisankanj/slop-check/issues/220)).
+
 - An unknown rule id in a comma-separated `slop-check-ignore` list, such as a typo, no longer
   ends the list, so the known ids after it are still skipped. A space after that unknown word
   does end the list, so a note such as `empty-catch, the debug-leftover is fine` does not skip
