@@ -130,6 +130,41 @@ export function saveUser(user) {
 }
 ```
 
+## placeholder-test
+
+Medium. On by default. Test files only, in JavaScript, TypeScript and Python.
+
+Catches a test whose body cannot fail:
+
+- an assertion on the literal `true`: `expect(true).toBe(true)`,
+  `expect(true).toEqual(true)`, `expect(true).toBeTruthy()`;
+- an empty test body: `it('removes an item', () => {})`,
+  `test('adds', async () => {})`;
+- Python: a `def test_...` whose only line is `assert True`, or a one-line
+  `def test_total(): pass`. `assert True` in a helper, a fixture string or a test
+  with more lines is not flagged, and a `pass` on its own line is not read.
+
+Why: when an agent cannot make a test pass, it sometimes replaces the check with
+one that cannot fail, or empties the test. The suite stays green and the feature
+is not tested.
+
+```js
+// Bad
+it('removes an item', () => {
+  expect(true).toBe(true);
+});
+
+// Good
+it('removes an item', () => {
+  expect(cart.items).toEqual([]);
+});
+```
+
+`expect(result).toBe(true)`, `assert result` and `it.todo('...')` are not
+flagged: the first two compare a real value, and the third is Jest's own way to
+list a planned test. Dart is out of scope on purpose: `expect(true, isTrue)` is
+how many published Dart tests mark that a point was reached.
+
 ## catch-rethrow
 
 Medium. On by default.

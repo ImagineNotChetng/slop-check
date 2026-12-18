@@ -45,6 +45,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   `.pre-commit-hooks.yaml` ([#45](https://github.com/tisankanj/slop-check/issues/45)).
 - `focused-test` flags focused calls such as `it.only()` and `fdescribe()` in
   JavaScript and TypeScript test files ([#185](https://github.com/tisankanj/slop-check/issues/185)).
+- `placeholder-test` rule (medium weight, on by default, test files only) flags a test that cannot
+  fail: `expect(true).toBe(true)` and similar, an `it` or `test` with an empty body, and a
+  Python `def test_...` whose whole body is `assert True` or `pass`
+  ([#186](https://github.com/tisankanj/slop-check/issues/186)).
 - Support for Zig (`.zig`), Solidity (`.sol`), PowerShell (`.ps1`, `.psm1`) and Julia (`.jl`) files,
   including PowerShell `<# ... #>` and nested Julia `#= ... =#` block comments
   ([#195](https://github.com/tisankanj/slop-check/issues/195)).

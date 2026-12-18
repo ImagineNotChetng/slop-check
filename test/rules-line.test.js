@@ -686,3 +686,123 @@ describe('speed', () => {
     assert.ok(performance.now() - start < 100, `took ${performance.now() - start} ms`);
   });
 });
+
+describe('placeholder-test', () => {
+  test('flags a test that cannot fail (#186)', () => {
+    assertFlags('placeholder-test', 'test/cart.test.js', '  expect(true).toBe(true);');
+    assertFlags('placeholder-test', 'test/cart.test.ts', 'expect(true).toEqual(true)');
+    assertFlags('placeholder-test', 'test/cart.test.js', 'expect(true).toBeTruthy();');
+    assertFlags('placeholder-test', 'test/cart.test.js', "it('removes an item', () => {});");
+    assertFlags('placeholder-test', 'test/cart.test.js', "test('adds', async () => {})");
+    assertFlags('placeholder-test', 'test/test_cart.py', 'def test_total(): pass');
+    // A trailing Python comment is an annotation, not a second statement (codex P2 on #199).
+    assertFlags('placeholder-test', 'test/test_cart.py', 'def test_total(): pass  # pending');
+    // Executable code after a leading block comment must still be inspected (codex P2 on #199).
+    assertFlags('placeholder-test', 'test/cart.test.js', "/* note */ it('x', () => {});");
+    assertFlags('placeholder-test', 'test/cart.test.js', '/* note */ expect(true).toBe(true);');
+    assertClean('placeholder-test', 'test/cart.test.js', '/* note */ expect(result).toBe(true);');
+    assertClean('placeholder-test', 'test/cart.test.js', '/* expect(true).toBe(true); */');
+  });
+
+  test('flags a Python test whose whole body is assert True (#186)', () => {
+    const flagged = (lines) => assert.deepEqual(ruleIds('test/test_cart.py', lines), ['placeholder-test'], lines.join('\n'));
+    flagged(['def test_total():', '    assert True']);
+    flagged(['def test_total():', '    assert True  # smoke test']);
+    flagged(['async def test_total() -> None:', '    assert True', '', 'def test_other():', '    assert result']);
+    flagged(['class TestCart:', '    def test_total(self):', '        assert True', '', '    def test_other(self):', '        assert result']);
+  });
+
+  test('leaves assert True outside a test body, and a test with more in it, alone (#186)', () => {
+    const clean = (lines) => assert.deepEqual(ruleIds('test/test_cart.py', lines), [], lines.join('\n'));
+    clean(['def helper():', '    assert True']);
+    clean(['def simple_script():', '    assert True']);
+    clean(['source = """', 'assert True', '"""']);
+    clean(['assert True']);
+    clean(['def test_total():', '    try:', '        assert True', '    except AssertionError:', '        fail()']);
+    clean(['def test_total():', '    setup()', '    assert True']);
+    clean(['def test_total():', '    assert True', '', '    assert result']);
+    clean(['    @unittest.skip("later")', '    def test_total(self):', '        pass']);
+    clean(['class Loader:', '    def test_total(self):', '        class Case:', '            def test_1(self): pass']);
+  });
+
+  test('does not stall on a test name full of escapes (#186)', () => {
+    // Two alternatives in the name group could each eat a backslash, so a long
+    // escaped name backtracked exponentially before the fix (codex P1).
+    const name = `${'\\\\'.repeat(72)}`;
+    const line = `it('${name}', () => { go(); });`;
+    const start = performance.now();
+    ruleIds('test/cart.test.js', [line]);
+    assert.ok(performance.now() - start < 1000, `took ${performance.now() - start} ms`);
+  });
+
+  test('ignores a placeholder inside a fixture string or a trailing comment (#186)', () => {
+    assertClean('placeholder-test', 'test/cart.test.js', "const input = 'expect(true).toBe(true)';");
+    assertClean(
+      'placeholder-test',
+      'test/cart.test.js',
+      'expect(result).toBe(true); // unlike expect(true).toBe(true)',
+    );
+    assertClean('placeholder-test', 'test/cart.test.js', 'const doc = "it(\'x\', () => {})";');
+  });
+
+  test('ignores placeholder assertions shown as JSX text but checks JSX expressions', () => {
+    assertClean('placeholder-test', 'test/cart.test.tsx', 'render(<pre>expect(true).toEqual(true)</pre>);');
+    assertClean('placeholder-test', 'test/cart.test.jsx', "render(<pre>it('x', () => {})</pre>);");
+    assertFlags('placeholder-test', 'test/cart.test.tsx', 'render(<pre>{expect(true).toEqual(true)}</pre>);');
+  });
+
+  test('preserves JSX nesting across source lines (codex P2 on #199)', () => {
+    const source = [
+      'render(',
+      '  <pre>',
+      '    expect(true).toEqual(true)',
+      '  </pre>',
+      ');',
+    ];
+    const file = {
+      path: 'test/cart.test.tsx',
+      lines: source.slice(2, 3).map((text, index) => ({ number: index + 3, text })),
+      sourceLines: source.map((text, index) => ({ number: index + 1, text })),
+    };
+    assert.deepEqual(checkFile(file, DEFAULT_RULES), []);
+  });
+
+  test('flags empty tests whose title is an interpolated template literal', () => {
+    assertFlags('placeholder-test', 'test/cart.test.js', 'it(`case ${name}`, () => {});');
+    assertFlags('placeholder-test', 'test/cart.test.js', 'test(`a ${x} b ${y}`, async function () {});');
+    assertClean('placeholder-test', 'test/cart.test.js', 'it(`case ${name}`, () => { run(); });');
+    assertClean('placeholder-test', 'test/cart.test.js', 'it(name, () => {});');
+    // A real test body with an empty callback must not be mistaken for the test callback.
+    assertClean('placeholder-test', 'test/cart.test.js', "it('checks cart', () => { expect(result).toBe(true); visit({}, () => {}); });");
+    assertClean('placeholder-test', 'test/cart.test.js', 'it(`case ${name}`, () => { expect(result).toBe(true); visit({}, () => {}); });');
+  });
+
+  test('ignores a placeholder inside a multiline template fixture (codex P2 on #199)', () => {
+    const source = [
+      'const fixture = `',
+      'expect(true).toBe(true);',
+      "it('x', () => {});",
+      '`;',
+    ];
+    const file = {
+      path: 'test/cart.test.js',
+      lines: source.slice(1, 3).map((text, index) => ({ number: index + 2, text })),
+      sourceLines: source.map((text, index) => ({ number: index + 1, text })),
+    };
+    assert.deepEqual(checkFile(file, DEFAULT_RULES), []);
+  });
+
+  test('stays quiet on a real assertion, a todo and a plain file (#186)', () => {
+    assertClean('placeholder-test', 'test/cart.test.js', "expect(result).toBe(true);");
+    // `true?` used to accept a variable named `tru`, whose value can be false
+    // (codex P2 on #199).
+    assertClean('placeholder-test', 'test/cart.test.js', 'expect(true).toBe(tru);');
+    assertClean('placeholder-test', 'test/cart.test.js', 'expect(true).toEqual(truthy);');
+    assertClean('placeholder-test', 'test/test_cart.py', 'assert result');
+    assertClean('placeholder-test', 'test/cart.test.js', "it.todo('removes an item');");
+    assertClean('placeholder-test', 'src/cart.py', 'assert True');
+    assertClean('placeholder-test', 'src/cart.py', 'def test_total(): pass');
+    assertClean('placeholder-test', 'src/cart.js', '  expect(true).toBe(true);');
+    assertClean('placeholder-test', 'test/cart.test.js', "expect(value).toBeTruthy();");
+  });
+});
