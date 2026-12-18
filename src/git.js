@@ -231,6 +231,24 @@ export function readCommitMessage(filePath, label = filePath, commentPrefix = '#
   return stripCommitComments(raw, commentPrefix);
 }
 
+// The paths every commit in `base..HEAD` changed, for a `--path` filter to skip a commit that
+// touches nothing it selects. One git call for the branch, NUL-delimited so a quoted name stays
+// whole, and without rename detection so the old side of a rename counts too.
+export function getCommitFiles(cwd, base) {
+  const output = git(['log', '--no-merges', '--no-renames', '--name-only', '-z', '--format=%x1e%H', `${base}..HEAD`], cwd);
+  const filesBySha = new Map();
+  for (const entry of output.split('\x1e')) {
+    const end = entry.indexOf('\0');
+    if (end === -1) {
+      continue;
+    }
+    // After the hash comes one newline, then the paths.
+    const paths = entry.slice(end + 1).replace(/^\n/, '').split('\0').filter(Boolean);
+    filesBySha.set(entry.slice(0, end), paths);
+  }
+  return filesBySha;
+}
+
 function isBinary(buffer) {
   return buffer.subarray(0, 8000).includes(0);
 }
@@ -279,6 +297,24 @@ export function getAllFiles(cwd, keep) {
     if (!keep(path)) {
       continue;
     }
+    const lines = readSourceLines(cwd, path);
+    if (lines) {
+      files.push({ path, lines });
+    }
+  }
+  return files;
+}
+
+// Untracked files git does not ignore, so a file an agent just wrote is still checked (#11).
+export function getUntrackedFiles(cwd, keep) {
+  const paths = git(['ls-files', '--others', '--exclude-standard', '-z'], cwd).split('\0').filter(Boolean);
+  const files = [];
+  for (const path of paths) {
+    if (!keep(path)) {
+      continue;
+    }
+    // A file the working tree lost between the listing and the read is skipped, not
+    // reported as unreadable.
     const lines = readSourceLines(cwd, path);
     if (lines) {
       files.push({ path, lines });

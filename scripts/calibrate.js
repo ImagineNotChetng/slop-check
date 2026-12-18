@@ -12,7 +12,7 @@ import { RULES } from '../src/rules.js';
 
 const ROOT_DIR = fileURLToPath(new URL('..', import.meta.url));
 const BIN_PATH = fileURLToPath(new URL('../bin/slop-check.js', import.meta.url));
-export const DEFAULT_CACHE_DIR = join(ROOT_DIR, '.calibrate-cache');
+export const DEFAULT_CACHE_DIR = join(ROOT_DIR, 'node_modules', '.cache', 'slop-check-calibrate');
 
 export const REPOS = [
   {
@@ -41,13 +41,13 @@ const HELP = `Usage: npm run calibrate [-- options]
        node scripts/calibrate.js [options]
 
 Clones four pinned human-written repos (express, requests, cobra, ky) into
-.calibrate-cache/ once, reuses them on later runs, and runs slop-check
---all --json with every rule turned on (em-dash included).
+node_modules/.cache/slop-check-calibrate/ once, reuses them on later runs,
+and runs slop-check --all --json with every rule turned on (em-dash included).
 
 Options:
   --rule <id>         print every finding of one rule with file and line
   --json              print machine-readable JSON instead of text
-  --cache-dir <path>  store cloned repos in <path> instead of .calibrate-cache
+  --cache-dir <path>  store cloned repos in <path> instead of node_modules/.cache/slop-check-calibrate/
   -h, --help          show this help
 
 Examples:
