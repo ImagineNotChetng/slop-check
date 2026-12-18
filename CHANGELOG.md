@@ -7,6 +7,14 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `placeholder-code` flags Kotlin `TODO()` calls (in `.kt` and `.kts`) and C#
+  `throw new NotImplementedException()` stubs (in `.cs`) outside test files
+  ([#188](https://github.com/tisankanj/slop-check/issues/188)).
+- Kotlin and C# test layouts are read as tests by every rule that skips tests: `CartTest.kt`,
+  `CartTests.cs`, `Cart.Tests/`, `Cart.UnitTests/` and the Kotlin source sets `androidTest`,
+  `commonTest`, `jvmTest` and the like ([#188](https://github.com/tisankanj/slop-check/issues/188)).
+- Kotlin raw strings (`"""`) are tracked across lines, so a `TODO()` or `// ...` line inside one
+  is not read as a stub or a comment ([#188](https://github.com/tisankanj/slop-check/issues/188)).
 - `slop-check-ignore-file` anywhere in a file skips the whole file, and
   `slop-check-ignore-start` / `slop-check-ignore-end` skip the lines between them,
   in branch, `--staged` and `--all` mode. Like `slop-check-ignore`, both markers take rule ids

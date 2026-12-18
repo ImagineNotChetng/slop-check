@@ -17,6 +17,8 @@ const HEREDOC_EXTENSIONS = new Set(['rb', ...SHELL_EXTENSIONS]);
 // and a backslash before the word, as in `cat << EOF` and `cat <<\EOF`.
 const RUBY_HEREDOC = /^<<([-~]?)(?:'(\w+)'|"(\w+)"|([A-Za-z_]\w*))/;
 const SHELL_HEREDOC = /^<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\?([A-Za-z_]\w*))/;
+// Kotlin has raw strings between triple quotes, which run over many lines.
+const KOTLIN_EXTENSIONS = new Set(['kt', 'kts']);
 const BACKTICK_EXTENSIONS = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go']);
 
 export function getBlockCommentSyntax(extension) {
@@ -48,7 +50,7 @@ function scanBlockComment(text, start, block, initialDepth = 1) {
 }
 
 export function tracksMultilineStrings(extension) {
-  return extension === 'py' || extension === 'jl' || POWERSHELL_EXTENSIONS.has(extension)
+  return extension === 'py' || extension === 'jl' || KOTLIN_EXTENSIONS.has(extension) || POWERSHELL_EXTENSIONS.has(extension)
     || BACKTICK_EXTENSIONS.has(extension) || HEREDOC_EXTENSIONS.has(extension);
 }
 
@@ -479,7 +481,9 @@ function findInlineMarker(text, marker, extension, state, code) {
 
     if (quote) {
       // A backslash is plain text in a Go raw string and in shell single quotes.
-      const literal = (extension === 'go' && quote === '`') || (quote === "'" && SHELL_EXTENSIONS.has(extension));
+      // A Kotlin raw string has no escapes either.
+      const literal = (extension === 'go' && quote === '`') || (quote === "'" && SHELL_EXTENSIONS.has(extension))
+        || (quote === '"""' && KOTLIN_EXTENSIONS.has(extension));
       if (char === '\\' && !literal) {
         continuedQuote = i === text.length - 1;
         i += 1;
@@ -545,7 +549,8 @@ function findInlineMarker(text, marker, extension, state, code) {
         continue;
       }
       const triple = char.repeat(3);
-      if (state && extension === 'py' && char !== '`' && text.startsWith(triple, i)) {
+      const tripleQuoted = extension === 'py' ? char !== '`' : KOTLIN_EXTENSIONS.has(extension) && char === '"';
+      if (state && tripleQuoted && text.startsWith(triple, i)) {
         quote = triple;
         i += 2;
       } else {

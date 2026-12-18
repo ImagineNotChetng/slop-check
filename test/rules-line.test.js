@@ -51,6 +51,37 @@ describe('placeholder-code', () => {
     assertClean('placeholder-code', 'a.js', '// [existing users] are migrated in step 2');
     assertClean('placeholder-code', 'a.js', '// Rest of the request stays the same size, see #12');
   });
+  test('flags Kotlin TODO() and C# NotImplementedException stubs (#188)', () => {
+    assertFlags('placeholder-code', 'src/Cart.kt', 'override fun load(): Cart = TODO("Not yet implemented")');
+    assertFlags('placeholder-code', 'src/Cart.kt', '    TODO()');
+    assertFlags('placeholder-code', 'build.gradle.kts', 'task("deploy") { TODO("wire up") }');
+    assertFlags('placeholder-code', 'src/Cart.cs', '    throw new NotImplementedException();');
+    assertFlags('placeholder-code', 'src/Cart.cs', 'public Cart Load() => throw new System.NotImplementedException("later");');
+    assertFlags('placeholder-code', 'src/Cart.cs', 'throw new global::System.NotImplementedException();');
+  });
+  test('leaves comments, strings, other languages and test fakes alone for stubs (#188)', () => {
+    assertClean('placeholder-code', 'src/Cart.kt', '// TODO(luan): make this configurable');
+    assertClean('placeholder-code', 'src/Cart.kt', 'val msg = "TODO()"');
+    assertClean('placeholder-code', 'src/Cart.kt', 'val x = 1 /* TODO() */');
+    assertClean('placeholder-code', 'src/Cart.kt', 'val x = 1 // TODO(luan): revisit');
+    assertClean('placeholder-code', 'src/Cart.kt', 'fun TODO(): Nothing = error("nope")');
+    assertClean('placeholder-code', 'src/Cart.kt', 'helper.TODO()');
+    assertClean('placeholder-code', 'src/Cart.cs', '// throw new NotImplementedException();');
+    assertClean('placeholder-code', 'src/Cart.cs', 'var msg = "throw new NotImplementedException();";');
+    assertClean('placeholder-code', 'src/Cart.java', 'throw new NotImplementedException();');
+    assertClean('placeholder-code', 'src/Cart.js', 'TODO()');
+    assertClean('placeholder-code', 'test/CartTests.cs', 'throw new NotImplementedException();');
+    assertClean('placeholder-code', 'test/CartTest.kt', 'override fun load(): Cart = TODO()');
+    assertClean('placeholder-code', 'src/CartTest.kt', 'override fun load(): Cart = TODO()');
+    assertClean('placeholder-code', 'src/CartTests.cs', 'throw new NotImplementedException();');
+    assertClean('placeholder-code', 'Cart.Tests/Fake.cs', 'throw new NotImplementedException();');
+    assertClean('placeholder-code', 'src/commonTest/kotlin/Fake.kt', 'override fun load(): Cart = TODO()');
+  });
+  test('leaves Kotlin declarations and annotations named TODO alone (#188)', () => {
+    assertClean('placeholder-code', 'src/Marker.kt', 'class TODO(val x: Int)');
+    assertClean('placeholder-code', 'src/Marker.kt', 'annotation class TODO(val reason: String)');
+    assertClean('placeholder-code', 'src/Marker.kt', '@TODO("x") class Z');
+  });
 });
 
 describe('focused-test', () => {

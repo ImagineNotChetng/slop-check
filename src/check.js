@@ -318,7 +318,7 @@ function readComments(lines, style, extension = '') {
     const markers = { slash: ['//', '/*'], hash: ['#'], dash: ['--'], text: [] }[style];
     const startsWithMarker = !inString && (markers.some((marker) => trimmed.startsWith(marker))
       || (style === 'slash' && !starIsCode && BLOCK_LINE_STAR.test(trimmed)));
-    result.push({ comment, isCommentLine: comment !== null && startsWithMarker, isDoc: false });
+    result.push({ comment, isCommentLine: comment !== null && startsWithMarker, isDoc: false, startsInString: inString });
   }
   return result;
 }
