@@ -7,6 +7,9 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `--format gitlab` prints a GitLab Code Quality report (JSON) with one entry per file finding.
+  `--format` cannot be combined with `--json` or `--badge`.
+
 - `lint-escape` rule (low weight, on by default, skips tests) flags bare lint suppressions
   that name no rule: `eslint-disable` / `eslint-disable-next-line` / `eslint-disable-line`
   in JavaScript and TypeScript, `# noqa` and `# pylint: disable=all` in Python, `//nolint`
@@ -36,6 +39,11 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   1,000 lines, and supports `--rule <id>` to inspect each finding with its file and line, plus
   `--json` for machine-readable output ([#196](https://github.com/tisankanj/slop-check/issues/196)).
 
+- `--fail-on <high|medium|low>`, `failOn` in `.slopcheckrc.json` and a `fail-on` Action input fail
+  the run when any finding is at or above that severity, whatever the score. The flag wins over the
+  config, `--json` reports the active `failOn`, and `--max-score` still applies
+  ([#190](https://github.com/tisankanj/slop-check/issues/190)).
+
 - `debug-leftover` recognizes debug-only print messages in Java, Go, C#, Kotlin,
   Ruby, Rust and PHP ([#78](https://github.com/tisankanj/slop-check/issues/78)).
 
@@ -59,6 +67,18 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   `Fake.catch(function () {})` ([#9](https://github.com/tisankanj/slop-check/issues/9)).
 
 ### Fixed
+
+- `npm run calibrate` now caches cloned repositories in
+  `node_modules/.cache/slop-check-calibrate/` instead of `.calibrate-cache/`, so `node --test`
+  does not pick up test files inside the cloned repositories on Node 20. An existing
+  `.calibrate-cache/` folder can be deleted
+  ([#227](https://github.com/tisankanj/slop-check/issues/227)).
+
+- In the GitHub Action, `workflow_dispatch` now uses `repository.default_branch` from the event
+  payload when picking the base branch, so repositories whose default branch is not `main` or
+  `master` (such as `develop`) still diff against `origin/<default_branch>` when `origin/HEAD`
+  is unset, and fail with a hint to use `fetch-depth: 0` or `scope: all` if that ref is missing
+  from the clone ([#220](https://github.com/tisankanj/slop-check/issues/220)).
 
 - An unknown rule id in a comma-separated `slop-check-ignore` list, such as a typo, no longer
   ends the list, so the known ids after it are still skipped. A space after that unknown word

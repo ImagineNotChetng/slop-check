@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RULES } from '../src/rules.js';
-import { commitFile, makeDirtyBranch, makeRepo, makeTempDir } from './helpers.js';
+import { commitFile, git, makeDirtyBranch, makeRepo, makeTempDir } from './helpers.js';
 
 const BIN = fileURLToPath(new URL('../bin/slop-check.js', import.meta.url));
 
@@ -28,7 +28,7 @@ test('--version prints the package version', () => {
 test('--help lists every flag', () => {
   const { stdout, code } = run(tmpdir(), ['--help']);
   assert.equal(code, 0);
-  for (const flag of ['--staged', '--all', '--stdin', '--commit-msg', '--json', '--badge', '--max-score', '--ignore', '--list-rules', '--explain', '--no-color', '--help', '--version']) {
+  for (const flag of ['--staged', '--all', '--stdin', '--commit-msg', '--json', '--badge', '--format', '--max-score', '--fail-on', '--ignore', '--list-rules', '--explain', '--no-color', '--help', '--version']) {
     assert.ok(stdout.includes(flag), flag);
   }
 });
@@ -114,6 +114,27 @@ test('an unknown flag exits 2', () => {
   const { code, stderr } = run(tmpdir(), ['--nope']);
   assert.equal(code, 2);
   assert.match(stderr, /^slop-check: /);
+});
+
+test('--format gitlab prints a GitLab Code Quality report', (t) => {
+  const { stdout, code } = run(makeDirtyBranch(t), ['--format', 'gitlab']);
+  assert.equal(code, 0);
+  const report = JSON.parse(stdout);
+  assert.ok(report.length > 0);
+  assert.ok(report.every((entry) => entry.check_name && entry.location.path));
+});
+
+test('an unknown --format, or --format with --json or --badge, exits 2', (t) => {
+  const dir = makeDirtyBranch(t);
+  const unknown = run(dir, ['--format', 'sarif']);
+  assert.equal(unknown.code, 2);
+  assert.equal(unknown.stderr, 'slop-check: unknown --format "sarif". Use --format gitlab.\n');
+  for (const flag of ['--json', '--badge']) {
+    const both = run(dir, ['--format', 'gitlab', flag]);
+    assert.equal(both.code, 2);
+    assert.equal(both.stderr, 'slop-check: use only one of --format, --json and --badge\n');
+  }
+  assert.equal(run(dir, ['--gitlab']).code, 2);
 });
 
 test('--staged and --all together exit 2', (t) => {
@@ -712,4 +733,91 @@ test('--path with a wildcard folder keeps the files below it', (t) => {
 
   const scoped = JSON.parse(run(repo, ['--all', '--json', '--path', 'packages/*/src']).stdout);
   assert.deepEqual([...new Set(scoped.findings.map((finding) => finding.file))], ['packages/api/src/a.js']);
+});
+
+test('--fail-on exits 1 on a high finding under any score limit', (t) => {
+  const dir = makeDirtyBranch(t);
+  const { code, stderr } = run(dir, ['--max-score', '100', '--fail-on', 'high']);
+  assert.equal(code, 1);
+  assert.match(stderr, /high finding is at or above --fail-on high/);
+});
+
+test('--fail-on under a score limit does not report a score-limit failure', (t) => {
+  // Before this, a --fail-on hit under a high --max-score printed "Score 25 is
+  // above the limit of 100.": the text report read `passed === false` as a score
+  // failure, and --fail-on makes it false too.
+  const dir = makeDirtyBranch(t);
+  const { code, stdout, stderr } = run(dir, ['--max-score', '100', '--fail-on', 'high']);
+  assert.equal(code, 1);
+  assert.match(stderr, /high finding is at or above --fail-on high/);
+  assert.doesNotMatch(stdout, /is above the limit of 100/);
+});
+
+test('a score over the limit still says so', (t) => {
+  const dir = makeDirtyBranch(t);
+  const { code, stdout } = run(dir, ['--max-score', '1']);
+  assert.equal(code, 1);
+  assert.match(stdout, /is above the limit of 1/);
+});
+
+test('--fail-on low exits 1 for text and json output', (t) => {
+  const dir = makeDirtyBranch(t);
+  assert.equal(run(dir, ['--fail-on', 'low', '--json']).code, 1);
+  assert.equal(run(dir, ['--fail-on', 'low'], {}).code, 1);
+});
+
+test('--fail-on rejects an unknown level', () => {
+  const { code, stderr } = run(tmpdir(), ['--fail-on', 'severe']);
+  assert.equal(code, 2);
+  assert.match(stderr, /high, medium or low/);
+});
+
+test('--fail-on rejects a key inherited from Object.prototype', () => {
+  // `constructor` and `__proto__` are inherited keys, not levels: they used to be
+  // accepted, and the comparison against them always passed (codex P2 on #200).
+  for (const level of ['constructor', '__proto__', 'toString']) {
+    const { code, stderr } = run(tmpdir(), ['--fail-on', level]);
+    assert.equal(code, 2, `--fail-on ${level} must be a usage error`);
+    assert.match(stderr, /high, medium or low/);
+  }
+});
+// One medium finding (narration-comment) and no high one.
+function makeMediumOnlyBranch(t) {
+  const dir = makeRepo(t);
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  commitFile(dir, 'm.js', "// I've added a guard so this doesn't crash\nif (!user) return null;\n");
+  return dir;
+}
+
+test('--fail-on high exits 0 when the only findings are medium or low', (t) => {
+  const dir = makeMediumOnlyBranch(t);
+  const high = run(dir, ['--fail-on', 'high']);
+  assert.equal(high.code, 0);
+  assert.equal(high.stderr, '');
+  assert.equal(run(dir, ['--fail-on', 'medium']).code, 1);
+});
+
+test('--json reports the active failOn and passed covers both checks', (t) => {
+  const dir = makeDirtyBranch(t);
+  const blocked = JSON.parse(run(dir, ['--fail-on', 'high', '--max-score', '100', '--json']).stdout);
+  assert.equal(blocked.score, 25);
+  assert.equal(blocked.maxScore, 100);
+  assert.equal(blocked.failOn, 'high');
+  assert.equal(blocked.passed, false);
+
+  const open = JSON.parse(run(dir, ['--max-score', '100', '--json']).stdout);
+  assert.equal(open.failOn, null);
+  assert.equal(open.passed, true);
+});
+
+test('failOn in the config applies, the flag wins, and a non-string value exits 2', (t) => {
+  const dir = makeMediumOnlyBranch(t);
+  writeFileSync(join(dir, '.slopcheckrc.json'), '{ "failOn": "medium" }');
+  assert.equal(run(dir, []).code, 1);
+  assert.equal(run(dir, ['--fail-on', 'high']).code, 0);
+
+  writeFileSync(join(dir, '.slopcheckrc.json'), '{ "failOn": 3 }');
+  const bad = run(dir, []);
+  assert.equal(bad.code, 2);
+  assert.match(bad.stderr, /failOn/);
 });

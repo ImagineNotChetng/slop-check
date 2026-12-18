@@ -62,10 +62,10 @@ way.
    node scripts/calibrate.js --json        # machine-readable JSON for scripts or comparisons
    ```
 
-   The first run clones the four pinned repos into `.calibrate-cache/` (git-ignored) and
-   later runs reuse that cache offline. Existing unowned or modified cache folders are
-   never deleted or overwritten; remove `.calibrate-cache/` manually or pass a clean
-   `--cache-dir` to start fresh.
+   The first run clones the four pinned repos into `node_modules/.cache/slop-check-calibrate/`
+   (git-ignored) and later runs reuse that cache offline. Existing unowned or modified cache
+   folders are never deleted or overwritten; remove `node_modules/.cache/slop-check-calibrate/`
+   manually or pass a clean `--cache-dir` to start fresh.
 
    **The bar: the rule may be wrong at most once in ten findings.** Paste the
    calibration table or `--rule` counts in the pull request and say how many

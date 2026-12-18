@@ -37,7 +37,7 @@ test('REPOS pins the four human-written repos at full commit SHAs and cache dir 
     assert.match(repo.commit, /^[0-9a-f]{40}$/);
   }
   const gitignore = readFileSync(new URL('../.gitignore', import.meta.url), 'utf8');
-  assert.match(gitignore, /^\.calibrate-cache\/?$/m);
+  assert.match(gitignore, /^node_modules\/?$/m);
 });
 
 test('allRulesConfig turns every rule on, including off-by-default rules', () => {
@@ -287,7 +287,7 @@ test('runCalibration summarizes per rule, per repo, per 1,000 lines, filtered JS
 
   // Unfiltered JSON reports all-rule counts per repo (alpha has 2, beta has 1).
   const fullJson = buildJsonPayload(summary, { cacheDir: DEFAULT_CACHE_DIR });
-  assert.equal(fullJson.cacheDir, '.calibrate-cache');
+  assert.equal(fullJson.cacheDir, 'node_modules/.cache/slop-check-calibrate');
   assert.equal(fullJson.repos.find((r) => r.name === 'alpha').findings, 2);
   assert.equal(fullJson.repos.find((r) => r.name === 'beta').findings, 1);
 
@@ -324,7 +324,7 @@ test('runCalibration summarizes per rule, per repo, per 1,000 lines, filtered JS
   assert.equal(singleFiltered.repos[0].findings, 1);
 
   const table = formatSummaryTable(summary, DEFAULT_CACHE_DIR);
-  assert.match(table, /cached in \.calibrate-cache\)/);
+  assert.match(table, /cached in node_modules\/\.cache\/slop-check-calibrate\)/);
   assert.match(table, /alpha/);
   assert.match(table, /beta/);
   assert.match(table, /em-dash \*/);
@@ -388,6 +388,7 @@ test('summarizeResults handles zero scanned lines without NaN', () => {
 test('CLI --help exits 0 and invalid arguments exit 2 without cloning', () => {
   const help = runScript(['--help']);
   assert.equal(help.code, 0);
+  assert.match(help.stdout, /node_modules\/\.cache\/slop-check-calibrate\//);
   assert.match(help.stdout, /--rule <id>/);
   assert.match(help.stdout, /--json/);
 
@@ -398,4 +399,27 @@ test('CLI --help exits 0 and invalid arguments exit 2 without cloning', () => {
   const badFlag = runScript(['--nope']);
   assert.equal(badFlag.code, 2);
   assert.match(badFlag.stderr, /^calibrate: /);
+});
+
+test('node --test ignores test files inside node_modules/.cache/slop-check-calibrate', (t) => {
+  const root = makeTempDir(t, 'slop-cal-node-test-');
+  const cachedTestDir = join(root, 'node_modules', '.cache', 'slop-check-calibrate', 'repo', 'test');
+  mkdirSync(cachedTestDir, { recursive: true });
+  writeFileSync(join(root, 'package.json'), '{"type":"module"}\n');
+  writeFileSync(
+    join(cachedTestDir, 'ignored.test.js'),
+    "import { test } from 'node:test';\ntest('cached repo test', () => { throw new Error('should be ignored'); });\n",
+  );
+  writeFileSync(
+    join(root, 'project.test.js'),
+    "import { test } from 'node:test';\nimport { writeFileSync } from 'node:fs';\ntest('project test', () => { writeFileSync('ran.txt', 'ok'); });\n",
+  );
+
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const result = spawnSync(process.execPath, ['--test'], { cwd: root, encoding: 'utf8', env });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.ok(existsSync(join(root, 'ran.txt')));
+  assert.match(result.stdout, /project test/);
+  assert.doesNotMatch(result.stdout, /cached repo test/);
 });
