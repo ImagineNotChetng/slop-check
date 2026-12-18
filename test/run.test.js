@@ -3,13 +3,22 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, appendFileSync, mkdirSync, symlinkSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { runCheck } from '../src/run.js';
+import { makePathFilter, runCheck } from '../src/run.js';
 import { SlopCheckError } from '../src/git.js';
 import { makeTempDir } from './helpers.js';
 
 function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
+
+test('a wildcard --path does not backtrack on a long path', (t) => {
+  // One `.*` per `*` took seconds on a long nonmatching path, and the filter runs
+  // before every other one.
+  const dir = makeTempDir(t, 'slop-check-path-');
+  const filter = makePathFilter(dir, dir, ['**/**/**/**/x.js']);
+  const long = `${'a/'.repeat(25)}y.js`;
+  assert.equal(filter(long), false);
+});
 
 function makeRepo(t) {
   const dir = makeTempDir(t, 'slop-check-run-');
@@ -513,6 +522,41 @@ test('stdin mode checks a diff without a git repo and does not read files from d
   assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['empty-catch', 'app.go', 2]]);
 });
 
+test('stdin --path resolves against the repository root from a subfolder', (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api/src'), { recursive: true });
+  const diffText = [
+    'diff --git a/packages/api/src/a.js b/packages/api/src/a.js',
+    '--- a/packages/api/src/a.js',
+    '+++ b/packages/api/src/a.js',
+    '@@ -0,0 +1 @@',
+    '+debugger;',
+    '',
+  ].join('\n');
+
+  const result = runCheck({ cwd: join(repo, 'packages/api'), mode: 'stdin', diffText, paths: ['src/a.js'] });
+  assert.equal(result.files, 1);
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['debug-leftover', 'packages/api/src/a.js', 1]]);
+});
+
+test('stdin --path matches an absolute diff filename', (t) => {
+  const dir = makeTempDir(t, 'slop-check-stdin-abs-');
+  const file = join(dir, 'src/a.js');
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(file, 'debugger;\n');
+  const diffText = [
+    '--- /dev/null',
+    `+++ ${file}`,
+    '@@ -0,0 +1 @@',
+    '+debugger;',
+    '',
+  ].join('\n');
+
+  const result = runCheck({ cwd: dir, mode: 'stdin', diffText, paths: [file] });
+  assert.equal(result.files, 1);
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['debug-leftover', file, 1]]);
+});
+
 test('stdin mode ignores the file on disk when it decides what a comment line sits in (#193)', (t) => {
   const dir = makeTempDir(t, 'slop-check-stdin-source-');
   // On disk, line 2 is inside a template literal, so branch mode would not call it a comment.
@@ -624,4 +668,173 @@ test('commit-msg mode detects non-# auto comment prefix without scissors', (t) =
   const result = runCheck({ cwd: dir, mode: 'commit-msg', commitMsg: msgPath });
   assert.equal(result.addedLines, 2);
   assert.deepEqual(result.findings.map((f) => f.rule), ['buzzword']);
+});
+
+// An AI assistant writes a file and runs the check before `git add`, so branch mode has to
+// see it. A file git ignores stays out, and --staged stays staged-only (#11).
+function makeUntrackedRepo(t, ignoreLine) {
+  const dir = makeTempDir(t, 'slop-check-untracked-');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Test');
+  git(dir, 'config', 'user.email', 'test@example.com');
+  git(dir, 'config', 'commit.gpgsign', 'false');
+  writeFileSync(join(dir, 'clean.js'), 'const a = 1;\n');
+  if (ignoreLine) {
+    writeFileSync(join(dir, '.gitignore'), `${ignoreLine}\n`);
+  }
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'chore: start');
+  writeFileSync(join(dir, 'untracked.js'), 'function f() {\n  debugger;\n}\n');
+  return dir;
+}
+
+test('branch mode checks untracked files', (t) => {
+  const dir = makeUntrackedRepo(t);
+  const result = runCheck({ cwd: dir, mode: 'branch', untracked: true });
+  assert.deepEqual([...new Set(result.findings.map((finding) => finding.file))], ['untracked.js']);
+  assert.deepEqual(ruleIds(result), ['debug-leftover']);
+});
+
+test('the Action does not check untracked files a workflow step made', (t) => {
+  const dir = makeUntrackedRepo(t);
+  const head = git(dir, 'rev-parse', 'HEAD').trim();
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch', baseSha: head })), []);
+});
+
+test('branch mode skips untracked files that git ignores', (t) => {
+  const dir = makeUntrackedRepo(t, 'untracked.js');
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch', untracked: true })), []);
+});
+
+test('staged mode still checks staged changes only', (t) => {
+  const dir = makeUntrackedRepo(t);
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged', untracked: true })), []);
+});
+
+test('--path from a working folder reached through a symlink still selects its files', { skip: process.platform === 'win32' }, (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api'), { recursive: true });
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/a.js'), 'debugger;\n');
+  writeFileSync(join(repo, 'packages/web/b.js'), 'debugger;\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'chore: two packages');
+  const link = join(makeTempDir(t, 'slop-check-link-'), 'checkout');
+  symlinkSync(repo, link);
+
+  const result = runCheck({ cwd: join(link, 'packages/api'), mode: 'all', paths: ['.'] });
+  assert.deepEqual([...new Set(result.findings.map((f) => f.file))], ['packages/api/a.js']);
+});
+
+test('slop-check-ignore-file skips a whole file in branch, staged and all modes (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'fixture.js', '// slop-check-ignore-file\nconst a = 1;\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'fixture.js'), '// slop-check-ignore-file\nconst a = 1;\ndebugger;\n');
+  writeFileSync(join(dir, 'real.js'), 'debugger;\n');
+  git(dir, 'add', 'fixture.js', 'real.js');
+
+  for (const mode of ['branch', 'staged', 'all']) {
+    const result = runCheck({ cwd: dir, mode });
+    assert.deepEqual(result.findings.map((f) => [f.rule, f.file]), [['debug-leftover', 'real.js']]);
+  }
+  assert.equal(runCheck({ cwd: dir, mode: 'branch' }).files, 1);
+  assert.equal(runCheck({ cwd: dir, mode: 'staged' }).files, 1);
+  assert.equal(runCheck({ cwd: dir, mode: 'all' }).files, 2);
+});
+
+test('slop-check-ignore-file works anywhere in a file and respects staged content (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'doc.md', 'Intro\n\n<!-- slop-check-ignore-file -->\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'doc.md'), 'Intro\nIt is a game-changer.\n\n<!-- slop-check-ignore-file -->\n');
+  git(dir, 'add', 'doc.md');
+  // Remove the marker in the working tree without staging it.
+  writeFileSync(join(dir, 'doc.md'), 'Intro\nIt is a game-changer.\n');
+
+  assert.deepEqual(runCheck({ cwd: dir, mode: 'staged' }).findings, []);
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch' })), ['buzzword']);
+});
+
+test('slop-check-ignore-start and slop-check-ignore-end skip a block in branch, staged and all modes (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'app.js', 'const a = 1;\n// slop-check-ignore-start\nconst b = 2;\n// slop-check-ignore-end\nconst c = 3;\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(
+    join(dir, 'app.js'),
+    'const a = 1;\n// slop-check-ignore-start\ndebugger;\nconst b = 2;\n// slop-check-ignore-end\nconst k = "YOUR_API_KEY";\nconst c = 3;\n',
+  );
+  git(dir, 'add', 'app.js');
+
+  for (const mode of ['branch', 'staged', 'all']) {
+    const result = runCheck({ cwd: dir, mode });
+    assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['placeholder-value', 'app.js', 6]]);
+  }
+});
+
+test('slop-check-ignore-start and end respect staged content when working tree differs (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'app.js', '// slop-check-ignore-start\nconst a = 1;\n// slop-check-ignore-end\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'app.js'), '// slop-check-ignore-start\ndebugger;\n// slop-check-ignore-end\n');
+  git(dir, 'add', 'app.js');
+  // Remove the ignore markers in the working tree without staging.
+  writeFileSync(join(dir, 'app.js'), 'debugger;\n');
+
+  assert.deepEqual(runCheck({ cwd: dir, mode: 'staged' }).findings, []);
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch' })), ['debug-leftover']);
+});
+
+test('a block marker on an unchanged line skips an added line in a language without string tracking (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'doc.md', '<!-- slop-check-ignore-start -->\nIntro\n<!-- slop-check-ignore-end -->\nEnd\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'doc.md'), '<!-- slop-check-ignore-start -->\nIntro\nIt is a game-changer.\n<!-- slop-check-ignore-end -->\nIt is cutting-edge.\n');
+  git(dir, 'add', 'doc.md');
+
+  for (const mode of ['branch', 'staged', 'all']) {
+    const result = runCheck({ cwd: dir, mode });
+    assert.deepEqual(result.findings.map((f) => [f.rule, f.line]), [['buzzword', 5]]);
+  }
+});
+
+test('a marker does not change how other rules read comments in a language without string tracking (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'A.java', '/*\nnotes\n*/\nclass A {}\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'A.java'), '/*\nnotes\nSystem.out.println("debug");\n*/\nclass A {}\n');
+  git(dir, 'add', 'A.java');
+
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch' })), ['debug-leftover']);
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged' })), ['debug-leftover']);
+});
+
+test('slop-check-ignore-file with rule ids skips only those rules and still counts the file (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'fixture.js', '// slop-check-ignore-file empty-catch, typo-rule, debug-leftover\nconst a = 1;\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(
+    join(dir, 'fixture.js'),
+    '// slop-check-ignore-file empty-catch, typo-rule, debug-leftover\nconst a = 1;\ndebugger;\nconst k = "YOUR_API_KEY";\n',
+  );
+  git(dir, 'add', 'fixture.js');
+
+  for (const mode of ['branch', 'staged', 'all']) {
+    const result = runCheck({ cwd: dir, mode });
+    assert.deepEqual(result.findings.map((f) => [f.rule, f.line]), [['placeholder-value', 4]]);
+    assert.equal(result.ignoredFiles, 0);
+  }
+});
+
+test('a file skipped by slop-check-ignore-file is counted as skipped, not as checked (#49)', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'fixture.js', '// slop-check-ignore-file\nconst a = 1;\n');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  writeFileSync(join(dir, 'fixture.js'), '// slop-check-ignore-file\nconst a = 1;\ndebugger;\n');
+  git(dir, 'add', 'fixture.js');
+
+  const result = runCheck({ cwd: dir, mode: 'branch' });
+  assert.equal(result.files, 0);
+  assert.equal(result.ignoredFiles, 1);
+  assert.equal(result.addedLines, 0);
 });

@@ -6,7 +6,7 @@ import { RULES } from './rules.js';
 
 const CONFIG_FILE = '.slopcheckrc.json';
 
-const KNOWN_KEYS = ['rules', 'ignore', 'overrides', 'maxScore'];
+const KNOWN_KEYS = ['rules', 'ignore', 'overrides', 'maxScore', 'failOn'];
 // Allowed so a config can point at a JSON schema if the project adds one later.
 const ALLOWED_KEYS = ['$schema'];
 const OVERRIDE_KEYS = ['files', 'rules'];
@@ -80,7 +80,7 @@ function parseGlob(pattern) {
 // exponential time on a pattern such as `**/**/**/x`, and a pull request controls the
 // patterns in `.slopcheckrc.json` (#169). So this works from the last part back to the
 // first, and checks each part against each path position once.
-function globMatches(pattern, path) {
+export function globMatches(pattern, path) {
   let glob = parsedGlobs.get(pattern);
   if (!glob) {
     glob = parseGlob(pattern);
@@ -246,7 +246,7 @@ function readOverrides(rawOverrides, knownIds, warnings) {
 }
 
 export function loadConfig(rootDir) {
-  const config = { rules: {}, ignore: [], overrides: [], maxScore: null, warnings: [], errors: [] };
+  const config = { rules: {}, ignore: [], overrides: [], maxScore: null, failOn: null, warnings: [], errors: [] };
   const path = join(rootDir, CONFIG_FILE);
   if (!existsSync(path)) {
     return config;
@@ -292,6 +292,14 @@ export function loadConfig(rootDir) {
   }
 
   config.overrides = readOverrides(raw.overrides, knownIds, config.warnings);
+
+  if (raw.failOn !== undefined) {
+    if (typeof raw.failOn === 'string' && ['high', 'medium', 'low'].includes(raw.failOn)) {
+      config.failOn = raw.failOn;
+    } else {
+      config.errors.push(`"failOn" in ${CONFIG_FILE} must be "high", "medium" or "low"`);
+    }
+  }
 
   if (raw.maxScore !== undefined) {
     if (Number.isInteger(raw.maxScore) && raw.maxScore >= 0 && raw.maxScore <= 100) {

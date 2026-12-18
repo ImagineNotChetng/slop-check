@@ -40,6 +40,19 @@ function parseScopeInput(raw) {
   return normalized === 'all' ? 'all' : null;
 }
 
+// The worst finding in the run, or null when nothing was flagged.
+function worstSeverity(findings) {
+  let worst = null;
+  const ranks = { low: 1, medium: 2, high: 3 };
+  for (const finding of findings) {
+    const level = finding.weight >= 5 ? 'high' : finding.weight >= 3 ? 'medium' : 'low';
+    if (worst === null || ranks[level] > ranks[worst]) {
+      worst = level;
+    }
+  }
+  return worst;
+}
+
 function readInputs(env) {
   const comment = (env.INPUT_COMMENT || '').trim().toLowerCase();
   const maxScoreText = (env['INPUT_MAX-SCORE'] || '').trim();
@@ -47,6 +60,7 @@ function readInputs(env) {
     // Number('0x1e') is 30 and Number('1e1') is 10, so only digits count. An
     // empty input leaves the choice of limit to the project configuration.
     maxScore: maxScoreText === '' ? null : (/^\d+$/.test(maxScoreText) ? Number(maxScoreText) : NaN),
+    failOn: (env['INPUT_FAIL-ON'] || '').trim().toLowerCase() || null,
     comment: comment === 'on-findings' ? comment : parseBooleanInput(comment),
     annotations: parseBooleanInput(env.INPUT_ANNOTATIONS),
     workingDirectory: (env['INPUT_WORKING-DIRECTORY'] || '').trim(),
@@ -83,15 +97,25 @@ function requirePullRequestHead(eventName, event, root) {
   );
 }
 
-function isNonDefaultBranchPush(eventName, event) {
+function validDefaultBranch(event) {
   const defaultBranch = event.repository?.default_branch;
+  return typeof defaultBranch === 'string' && defaultBranch.length > 0 && !defaultBranch.startsWith('-')
+    ? defaultBranch
+    : null;
+}
+
+function isNonDefaultBranchPush(eventName, event) {
+  const defaultBranch = validDefaultBranch(event);
   return eventName === 'push'
     && typeof event.ref === 'string'
     && event.ref.startsWith('refs/heads/')
-    && typeof defaultBranch === 'string'
-    && defaultBranch.length > 0
-    && !defaultBranch.startsWith('-')
+    && defaultBranch !== null
     && event.ref !== `refs/heads/${defaultBranch}`;
+}
+
+function usesDefaultBranchBase(eventName, event) {
+  return isNonDefaultBranchPush(eventName, event)
+    || (eventName === 'workflow_dispatch' && validDefaultBranch(event) !== null);
 }
 
 function findDefaultBranchRef(root, defaultBranch) {
@@ -108,15 +132,20 @@ function pickBase(eventName, event, root) {
     return { baseSha: event.pull_request.base.sha };
   }
   // A push to a feature branch may merge the default branch in; diffing from `before`
-  // would score every line brought in from the default branch (#90).
-  if (isNonDefaultBranchPush(eventName, event)) {
-    const ref = findDefaultBranchRef(root, event.repository.default_branch);
+  // would score every line brought in from the default branch (#90). A workflow_dispatch
+  // run also uses repository.default_branch so repos whose default branch is not main or
+  // master still find a base when origin/HEAD is unset (#220).
+  if (usesDefaultBranchBase(eventName, event)) {
+    const defaultBranch = event.repository.default_branch;
+    const ref = findDefaultBranchRef(root, defaultBranch);
     if (ref) {
       return { ref };
     }
-    throw new SlopCheckError(
-      `base branch ${event.repository.default_branch} is not in this clone. Use actions/checkout with fetch-depth: 0.`,
-    );
+    // A manual run can check every file with scope: all instead (#121).
+    const hint = eventName === 'workflow_dispatch'
+      ? 'Use actions/checkout with fetch-depth: 0, or set scope: all to check every file.'
+      : 'Use actions/checkout with fetch-depth: 0.';
+    throw new SlopCheckError(`base branch ${defaultBranch} is not in this clone. ${hint}`);
   }
   if (event.merge_group?.base_sha) {
     return { baseSha: event.merge_group.base_sha };
@@ -379,6 +408,9 @@ export async function runAction({ env, fetchFn, cwd }) {
     if (inputs.maxScore !== null && !validMaxScore) {
       throw new SlopCheckError('max-score must be a whole number from 0 to 100');
     }
+    if (inputs.failOn !== null && !['high', 'medium', 'low'].includes(inputs.failOn)) {
+      throw new SlopCheckError('fail-on must be high, medium or low');
+    }
     if (inputs.comment === null) {
       throw new SlopCheckError('comment must be true or false, or on-findings');
     }
@@ -452,11 +484,20 @@ export async function runAction({ env, fetchFn, cwd }) {
 
   const usesConfigLimit = inputs.maxScore === null;
   const maxScore = usesConfigLimit ? config.maxScore : inputs.maxScore;
-  const failed = maxScore !== null && result.score > maxScore;
-  if (failed) {
+  const scoreFailed = maxScore !== null && result.score > maxScore;
+  if (scoreFailed) {
     const source = usesConfigLimit ? '.slopcheckrc.json' : 'action input';
     process.stdout.write(`::error::Slop score ${result.score} is above max-score ${maxScore} (from ${source}).\n`);
   }
-  return { score: result.score, failed };
+
+  const failOn = inputs.failOn ?? config.failOn;
+  const worst = worstSeverity(result.findings);
+  const ranks = { low: 1, medium: 2, high: 3 };
+  const failOnHit = failOn !== null && worst !== null && ranks[worst] >= ranks[failOn];
+  if (failOnHit) {
+    process.stdout.write(`::error::A ${worst} finding is at or above fail-on ${failOn}.\n`);
+  }
+
+  return { score: result.score, failed: scoreFailed || failOnHit };
 }
 

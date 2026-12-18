@@ -13,12 +13,10 @@ const RULE_WORD = String.raw`([a-z0-9]+(?:-[a-z0-9]+)*)(?=-->|$|[^a-z0-9-])`;
 const FIRST_RULE_WORD = new RegExp(`^\\s+${RULE_WORD}`);
 const NEXT_RULE_WORD = new RegExp(`^(?:(\\s*,\\s*)|(\\s+))${RULE_WORD}`);
 
-function ignoredRulesFor(text) {
-  const idx = text.indexOf(IGNORE_MARKER);
-  if (idx === -1) {
-    return null;
-  }
-  let rest = text.slice(idx + IGNORE_MARKER.length);
+// The rule ids written after a marker: a Set of ids, or 'all' when the marker names none.
+// A line marker, a file marker and a block marker all read their list here (#49).
+function ignoredRulesAfter(text) {
+  let rest = text;
   const first = FIRST_RULE_WORD.exec(rest);
   if (!first || !KNOWN_RULE_IDS.has(first[1])) {
     return 'all';
@@ -49,6 +47,78 @@ function ignoredRulesFor(text) {
     rest = rest.slice(next[0].length);
   }
   return ids;
+}
+
+function ignoredRulesFor(text) {
+  const idx = text.indexOf(IGNORE_MARKER);
+  if (idx === -1) {
+    return null;
+  }
+  return ignoredRulesAfter(text.slice(idx + IGNORE_MARKER.length));
+}
+
+// A file or block marker is read only where it starts a line or follows a comment opener
+// (`//`, `/*`, `*`, `#`, `--`, `<!--`, `{-`), and only as a whole word. Prose that names the marker
+// ("use slop-check-ignore-file to skip"), bold text, quoted names and look-alikes such as
+// `slop-check-ignore-endpoint` are not markers. An opener right after a quote or backtick is
+// text that talks about a comment (`'// slop-check-ignore-file'`), not a comment (#49).
+const AFTER_QUOTE = String.raw`(?<!['"\`][\/*#<!{\[-]{0,4})`;
+const COMMENT_OPENER = String.raw`(?:^[ \t]*|${AFTER_QUOTE}(?:\/\/|\/\*|#|--\[\[|--|<!--|\{-)[ \t]*|${AFTER_QUOTE}\*[ \t]+)`;
+const markerPattern = (kind) => new RegExp(`${COMMENT_OPENER}${IGNORE_MARKER}-${kind}(?![\\w-])`);
+const IGNORE_FILE_PATTERN = markerPattern('file');
+const IGNORE_START_PATTERN = markerPattern('start');
+const IGNORE_END_PATTERN = markerPattern('end');
+// A start and an end word on one line open no block, even when the end has no opener of its own.
+const IGNORE_END_WORD = new RegExp(`${IGNORE_MARKER}-end(?![\\w-])`);
+
+function readMarker(pattern, text) {
+  const match = pattern.exec(text);
+  return match ? ignoredRulesAfter(text.slice(match.index + match[0].length)) : null;
+}
+
+function mergeIgnored(first, second) {
+  if (!first || !second) {
+    return first || second || null;
+  }
+  if (first === 'all' || second === 'all') {
+    return 'all';
+  }
+  return new Set([...first, ...second]);
+}
+
+// What the file markers of a file turn off for the whole file: null, 'all' or a Set of rule ids.
+export function ignoredRulesForFile(lines) {
+  let ignored = null;
+  for (const line of lines) {
+    ignored = mergeIgnored(ignored, readMarker(IGNORE_FILE_PATTERN, line.text));
+    if (ignored === 'all') {
+      break;
+    }
+  }
+  return ignored;
+}
+
+// Maps the number of each line inside a start/end block to what the block turns off. Blocks do
+// not nest: a second start inside a block does nothing, and the first end closes it. A block
+// with no end runs to the end of the file.
+function findIgnoredBlocks(lines) {
+  const blocks = new Map();
+  let open = null;
+  for (const line of lines) {
+    const start = readMarker(IGNORE_START_PATTERN, line.text);
+    const hasEnd = IGNORE_END_PATTERN.test(line.text) || (start && IGNORE_END_WORD.test(line.text));
+    if (start && hasEnd) {
+      continue;
+    }
+    if (hasEnd) {
+      open = null;
+    } else if (start) {
+      open = open || start;
+    } else if (open) {
+      blocks.set(line.number, open);
+    }
+  }
+  return blocks;
 }
 
 function commentOf(text, style, extension, state) {
@@ -339,11 +409,21 @@ function readAddedLineData(file, info, needsCode) {
   return useSource ? file.lines.map(({ number }) => data[number - 1]) : data;
 }
 
-export function checkFile(file, enabled) {
+export function checkFile(file, allEnabled) {
   const language = getLanguage(file.path);
   if (!language) {
     return [];
   }
+
+  // Markers are read from the whole file when the caller has it (`markerLines`), so a marker on
+  // an unchanged line counts. `sourceLines` is separate: it only feeds the comment reader.
+  const markerLines = file.markerLines || file.sourceLines || file.lines;
+  const fileIgnored = ignoredRulesForFile(markerLines);
+  if (fileIgnored === 'all') {
+    return [];
+  }
+  const blocks = findIgnoredBlocks(markerLines);
+  const enabled = fileIgnored ? new Set([...allEnabled].filter((id) => !fileIgnored.has(id))) : allEnabled;
 
   const info = {
     path: file.path,
@@ -363,7 +443,7 @@ export function checkFile(file, enabled) {
 
   for (let i = 0; i < file.lines.length; i += 1) {
     const line = file.lines[i];
-    const ignored = ignoredRulesFor(line.text);
+    const ignored = mergeIgnored(ignoredRulesFor(line.text), blocks.get(line.number));
     if (line.text.length > MAX_LINE_LENGTH || ignored === 'all') {
       continue;
     }

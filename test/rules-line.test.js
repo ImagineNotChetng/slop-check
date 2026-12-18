@@ -103,6 +103,18 @@ describe('focused-test', () => {
     assert.deepEqual(ruleIds('cart.test.js', lines), []);
   });
 
+  test('ignores a focused call shown as JSX text', () => {
+    // The backticks and the call are rendered text, not executable code (codex P2 on #184).
+    assertClean('focused-test', 'cart.test.tsx', 'render(<p>Use `test.only(name, fn)` to focus a test</p>);');
+    assertClean('focused-test', 'cart.test.jsx', 'render(<p>Use `it.only(name, fn)` to focus a test</p>);');
+    assertFlags('focused-test', 'cart.test.tsx', 'render(<p>{test.only(name, fn)}</p>);');
+    assertFlags('focused-test', 'cart.test.tsx', 'render(<p>{value /* } */ + test.only(name, fn)}</p>);');
+    assertFlags('focused-test', 'cart.test.tsx', 'const define = <T,>(x: T) => test.only("name", fn);');
+  assertFlags('focused-test', 'cart.test.tsx', 'type Identity = <T>(x: T) => T; test.only("name", fn);');
+    assertFlags('focused-test', 'cart.test.jsx', 'const A = <p>{`outer ${`inner } text`} tail` + test.only("name", fn)}</p>;');
+    assertFlags('focused-test', 'cart.test.jsx', "render(<p>{fdescribe('suite', fn)}</p>);");
+  });
+
   test('ignores skipped tests, other methods, strings and comments', () => {
     for (const line of [
       "xit('cart', checkCart);",
@@ -323,6 +335,9 @@ describe('change-history-comment', () => {
 describe('narration-comment', () => {
   test('flags the AI talking', () => {
     assertFlags('narration-comment', 'a.js', '// Let me check');
+    assertFlags('narration-comment', 'cart.jsx', 'const A = <p>" <_Child>child</_Child> "</p>; // Let me check');
+    assertFlags('narration-comment', 'cart.test.tsx', 'type Identity = <T>(x: T) => T; // Let me check');
+    assertFlags('narration-comment', 'cart.test.tsx', 'type F = { <T>(x: T): T }; // Let me check');
     assertFlags('narration-comment', 'a.js', '// As requested, retry twice');
     assertFlags('narration-comment', 'a.js', "// I've added a guard so this does not crash");
     assertFlags('narration-comment', 'a.js', '// I have updated the cache key');
@@ -552,6 +567,105 @@ describe('every line', () => {
       ruleIds('a.md', [`supercharge ${EM_DASH} text <!-- slop-check-ignore-->`]),
       [],
     );
+  });
+  test('skips a whole file marked slop-check-ignore-file (#49)', () => {
+    assert.deepEqual(ruleIds('a.js', ['debugger;', '// slop-check-ignore-file', 'const k = "YOUR_API_KEY";']), []);
+  });
+  test('skips lines between slop-check-ignore-start and slop-check-ignore-end (#49)', () => {
+    const lines = [
+      'debugger;',
+      '// slop-check-ignore-start',
+      'debugger;',
+      'const k = "YOUR_API_KEY";',
+      '// slop-check-ignore-end',
+      'const s = REPLACE_ME;',
+    ];
+    assert.deepEqual(ruleIds('a.js', lines), ['debug-leftover', 'placeholder-value']);
+  });
+  test('skips to end of file when slop-check-ignore-start has no end marker (#49)', () => {
+    const lines = ['// slop-check-ignore-start', 'debugger;', 'const s = REPLACE_ME;'];
+    assert.deepEqual(ruleIds('a.js', lines), []);
+  });
+  test('does not open an ignore block when start and end appear on the same line (#49)', () => {
+    const lines = ['// slop-check-ignore-start and slop-check-ignore-end', 'debugger;'];
+    assert.deepEqual(ruleIds('a.js', lines), ['debug-leftover']);
+  });
+  test('does not treat backticked or quoted marker names in docs as file or block directives (#49)', () => {
+    assert.deepEqual(ruleIds('README.md', ['Add `slop-check-ignore-file` to skip.', 'It is a game-changer.']), ['buzzword']);
+    assert.deepEqual(ruleIds('README.md', ['Use `slop-check-ignore-start` to begin.', 'It is a game-changer.']), ['buzzword']);
+  });
+  test('does not read prose or a string that names slop-check-ignore-file as a directive (#49)', () => {
+    assert.deepEqual(ruleIds('a.js', ['// see slop-check-ignore-file for how to skip a file', 'debugger;']), ['debug-leftover']);
+    assert.deepEqual(ruleIds('a.js', ['const n = "use slop-check-ignore-file here";', 'debugger;']), ['debug-leftover']);
+    assert.deepEqual(ruleIds('README.md', ['Use **slop-check-ignore-file** to skip.', 'It is a game-changer.']), ['buzzword']);
+  });
+  test('reads a marker that starts its own line, as plain text files have no comment syntax (#49)', () => {
+    assert.deepEqual(ruleIds('notes.txt', ['slop-check-ignore-file', 'It is a game-changer.']), []);
+    assert.deepEqual(ruleIds('notes.txt', ['  slop-check-ignore-start', 'It is a game-changer.', 'slop-check-ignore-end', 'It is a game-changer.']), ['buzzword']);
+  });
+  test('does not open an ignore block on a look-alike word such as slop-check-ignore-startup (#49)', () => {
+    assert.deepEqual(ruleIds('a.js', ['// slop-check-ignore-startup', 'debugger;']), ['debug-leftover']);
+    assert.deepEqual(ruleIds('a.js', ['// slop-check-ignore-start', '// slop-check-ignore-endpoint', 'debugger;']), []);
+  });
+  test('still reads the markers after /*, *, # and <!-- openers (#49)', () => {
+    assert.deepEqual(ruleIds('a.js', ['/* slop-check-ignore-start */', 'debugger;', ' * slop-check-ignore-end', 'debugger;']), ['debug-leftover']);
+    assert.deepEqual(ruleIds('a.py', ['#slop-check-ignore-file', 'debugger;']), []);
+    assert.deepEqual(ruleIds('README.md', ['<!-- slop-check-ignore-file -->', 'It is a game-changer.']), []);
+  });
+  test('also reads the markers after the --, --[[ and {- openers of SQL, Lua and Haskell (#49)', () => {
+    const block = (open, close) => [
+      `${open} slop-check-ignore-start ${close}`,
+      'x = "YOUR_API_KEY"',
+      `${open} slop-check-ignore-end ${close}`,
+      'y = "YOUR_API_KEY"',
+    ];
+    assert.deepEqual(ruleIds('a.sql', block('--', '')), ['placeholder-value']);
+    assert.deepEqual(ruleIds('a.lua', block('--[[', ']]')), ['placeholder-value']);
+    assert.deepEqual(ruleIds('a.hs', block('{-', '-}')), ['placeholder-value']);
+  });
+  test('does not read a marker in a string or code span that starts with a comment opener (#49)', () => {
+    assert.deepEqual(ruleIds('a.js', ["const m = '// slop-check-ignore-file';", 'debugger;']), ['debug-leftover']);
+    assert.deepEqual(ruleIds('a.js', ['const m = "/* slop-check-ignore-start */";', 'debugger;']), ['debug-leftover']);
+    assert.deepEqual(ruleIds('README.md', ['Put `<!-- slop-check-ignore-file -->` at the top.', 'It is a game-changer.']), ['buzzword']);
+  });
+  test('a second slop-check-ignore-start inside a block does not nest: the first end closes it (#49)', () => {
+    const lines = ['// slop-check-ignore-start', '// slop-check-ignore-start', 'debugger;', '// slop-check-ignore-end', 'debugger;'];
+    assert.deepEqual(ruleIds('a.js', lines), ['debug-leftover']);
+  });
+  test('slop-check-ignore-file lists rule ids like slop-check-ignore does (#49)', () => {
+    const body = ['try { f(); } catch (e) {}', 'debugger;', 'const k = "YOUR_API_KEY";'];
+    assert.deepEqual(ruleIds('a.js', ['// slop-check-ignore-file empty-catch', ...body]), ['debug-leftover', 'placeholder-value']);
+    assert.deepEqual(ruleIds('a.js', [...body, '// slop-check-ignore-file empty-catch debug-leftover']), ['placeholder-value']);
+    assert.deepEqual(ruleIds('a.js', ['// slop-check-ignore-file empty-catch, typo-rule, debug-leftover', ...body]), ['placeholder-value']);
+    assert.deepEqual(ruleIds('a.js', ['// slop-check-ignore-file empty-catch, the debug-leftover is fine', ...body]), ['debug-leftover', 'placeholder-value']);
+    assert.deepEqual(ruleIds('a.js', ['// slop-check-ignore-file empty-catch', '// slop-check-ignore-file debug-leftover', ...body]), ['placeholder-value']);
+    assert.deepEqual(ruleIds('a.js', ['// slop-check-ignore-file: generated', ...body]), []);
+    assert.deepEqual(ruleIds('a.md', ['<!-- slop-check-ignore-file buzzword -->', 'It is a game-changer.', 'It is cutting-edge.']), []);
+  });
+  test('slop-check-ignore-start lists rule ids like slop-check-ignore does (#49)', () => {
+    const lines = [
+      '// slop-check-ignore-start empty-catch, typo-rule, debug-leftover',
+      'try { f(); } catch (e) {}',
+      'debugger;',
+      'const k = "YOUR_API_KEY";',
+      '// slop-check-ignore-end',
+      'debugger;',
+    ];
+    assert.deepEqual(ruleIds('a.js', lines), ['placeholder-value', 'debug-leftover']);
+    lines[0] = '// slop-check-ignore-start empty-catch, the debug-leftover is fine';
+    assert.deepEqual(ruleIds('a.js', lines), ['debug-leftover', 'placeholder-value', 'debug-leftover']);
+  });
+  test('a file marker with rule ids and a block marker with rule ids add up (#49)', () => {
+    const lines = [
+      '// slop-check-ignore-file empty-catch',
+      '// slop-check-ignore-start debug-leftover',
+      'try { f(); } catch (e) {}',
+      'debugger;',
+      'const k = "YOUR_API_KEY";',
+      '// slop-check-ignore-end',
+      'debugger;',
+    ];
+    assert.deepEqual(ruleIds('a.js', lines), ['placeholder-value', 'debug-leftover']);
   });
   test('skips files of unknown type', () => {
     assert.deepEqual(ruleIds('a.xyz', ['debugger;']), []);
