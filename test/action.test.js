@@ -879,6 +879,47 @@ test('new-branch push and workflow_dispatch check changes since origin/main on a
   }
 });
 
+test('workflow_dispatch uses repository.default_branch when default branch is develop and origin/HEAD is unset (#220)', async (t) => {
+  const source = makeDirtyBranch(t);
+  git(source, 'branch', '-m', 'main', 'develop');
+  git(source, 'checkout', '-q', 'develop');
+  const work = makeTempDir(t, 'slop-check-dispatch-220-');
+  git(work, 'clone', '-q', `file://${source}`, 'full');
+  const clone = join(work, 'full');
+  git(clone, 'checkout', '-q', 'feature');
+  git(clone, 'remote', 'set-head', 'origin', '-d');
+  git(clone, 'branch', '-D', '-q', 'develop');
+
+  const event = {
+    ref: 'refs/heads/feature',
+    repository: { default_branch: 'develop' },
+  };
+  const { env } = setup(t, {
+    eventName: 'workflow_dispatch',
+    event,
+    inputs: { 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' },
+  });
+  const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: clone }));
+  assert.deepEqual(result, { score: 25, failed: true });
+  const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+  assert.match(summary, /changes since origin\/develop/);
+  assert.match(summary, /empty-catch/);
+
+  // Shallow clone missing origin/develop fails with the fetch-depth hint.
+  git(work, 'clone', '-q', '--depth', '1', '--branch', 'feature', '--single-branch', `file://${source}`, 'shallow');
+  const shallow = join(work, 'shallow');
+  const shallowRun = setup(t, {
+    eventName: 'workflow_dispatch',
+    event,
+    inputs: { 'INPUT_MAX-SCORE': '0', INPUT_COMMENT: 'false' },
+  });
+  const { result: shallowResult, output } = await captureStdout(() =>
+    runAction({ env: shallowRun.env, fetchFn: fakeFetch([]).fetchFn, cwd: shallow }),
+  );
+  assert.deepEqual(shallowResult, { score: null, failed: true, exitCode: 2 });
+  assert.match(output, /::error::.*base branch develop is not in this clone\. Use actions\/checkout with fetch-depth: 0\./);
+});
+
 test('PR comment links each rule found once below the code block and omits links when clean', async (t) => {
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const baseUrl = `https://github.com/tisankanj/slop-check/blob/v${version}/docs/rules.md`;

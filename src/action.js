@@ -83,15 +83,25 @@ function requirePullRequestHead(eventName, event, root) {
   );
 }
 
-function isNonDefaultBranchPush(eventName, event) {
+function validDefaultBranch(event) {
   const defaultBranch = event.repository?.default_branch;
+  return typeof defaultBranch === 'string' && defaultBranch.length > 0 && !defaultBranch.startsWith('-')
+    ? defaultBranch
+    : null;
+}
+
+function isNonDefaultBranchPush(eventName, event) {
+  const defaultBranch = validDefaultBranch(event);
   return eventName === 'push'
     && typeof event.ref === 'string'
     && event.ref.startsWith('refs/heads/')
-    && typeof defaultBranch === 'string'
-    && defaultBranch.length > 0
-    && !defaultBranch.startsWith('-')
+    && defaultBranch !== null
     && event.ref !== `refs/heads/${defaultBranch}`;
+}
+
+function usesDefaultBranchBase(eventName, event) {
+  return isNonDefaultBranchPush(eventName, event)
+    || (eventName === 'workflow_dispatch' && validDefaultBranch(event) !== null);
 }
 
 function findDefaultBranchRef(root, defaultBranch) {
@@ -108,14 +118,17 @@ function pickBase(eventName, event, root) {
     return { baseSha: event.pull_request.base.sha };
   }
   // A push to a feature branch may merge the default branch in; diffing from `before`
-  // would score every line brought in from the default branch (#90).
-  if (isNonDefaultBranchPush(eventName, event)) {
-    const ref = findDefaultBranchRef(root, event.repository.default_branch);
+  // would score every line brought in from the default branch (#90). A workflow_dispatch
+  // run also uses repository.default_branch so repos whose default branch is not main or
+  // master still find a base when origin/HEAD is unset (#220).
+  if (usesDefaultBranchBase(eventName, event)) {
+    const defaultBranch = event.repository.default_branch;
+    const ref = findDefaultBranchRef(root, defaultBranch);
     if (ref) {
       return { ref };
     }
     throw new SlopCheckError(
-      `base branch ${event.repository.default_branch} is not in this clone. Use actions/checkout with fetch-depth: 0.`,
+      `base branch ${defaultBranch} is not in this clone. Use actions/checkout with fetch-depth: 0.`,
     );
   }
   if (event.merge_group?.base_sha) {
