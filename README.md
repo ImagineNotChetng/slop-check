@@ -464,8 +464,9 @@ Thank you to everyone who has made slop-check better:
 [Beehtrix](https://github.com/Beehtrix),
 [sync_riyansh](https://github.com/Riyanshverma),
 [Divyansh Gupta](https://github.com/Divyanshgupta2580),
-[Shivang Shukla](https://github.com/amshivang) and
-[Polly Labs](https://github.com/pollychen-lab).
+[Shivang Shukla](https://github.com/amshivang),
+[Polly Labs](https://github.com/pollychen-lab) and
+[mizu](https://github.com/6Riemann9).
 
 Want your name here? Pick up a [good first issue](https://github.com/tisankanj/slop-check/labels/good%20first%20issue).
 If you have already contributed, starring the repo also helps other developers find it.
