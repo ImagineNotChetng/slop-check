@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RULES } from '../src/rules.js';
-import { commitFile, makeDirtyBranch, makeRepo, makeTempDir } from './helpers.js';
+import { commitFile, git, makeDirtyBranch, makeRepo, makeTempDir } from './helpers.js';
 
 const BIN = fileURLToPath(new URL('../bin/slop-check.js', import.meta.url));
 
@@ -683,7 +683,7 @@ test('a score over the limit still says so', (t) => {
   assert.match(stdout, /is above the limit of 1/);
 });
 
-test('--fail-on stays quiet when no finding reaches the level', (t) => {
+test('--fail-on low exits 1 for text and json output', (t) => {
   const dir = makeDirtyBranch(t);
   assert.equal(run(dir, ['--fail-on', 'low', '--json']).code, 1);
   assert.equal(run(dir, ['--fail-on', 'low'], {}).code, 1);
@@ -703,4 +703,44 @@ test('--fail-on rejects a key inherited from Object.prototype', () => {
     assert.equal(code, 2, `--fail-on ${level} must be a usage error`);
     assert.match(stderr, /high, medium or low/);
   }
+});
+// One medium finding (narration-comment) and no high one.
+function makeMediumOnlyBranch(t) {
+  const dir = makeRepo(t);
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  commitFile(dir, 'm.js', "// I've added a guard so this doesn't crash\nif (!user) return null;\n");
+  return dir;
+}
+
+test('--fail-on high exits 0 when the only findings are medium or low', (t) => {
+  const dir = makeMediumOnlyBranch(t);
+  const high = run(dir, ['--fail-on', 'high']);
+  assert.equal(high.code, 0);
+  assert.equal(high.stderr, '');
+  assert.equal(run(dir, ['--fail-on', 'medium']).code, 1);
+});
+
+test('--json reports the active failOn and passed covers both checks', (t) => {
+  const dir = makeDirtyBranch(t);
+  const blocked = JSON.parse(run(dir, ['--fail-on', 'high', '--max-score', '100', '--json']).stdout);
+  assert.equal(blocked.score, 25);
+  assert.equal(blocked.maxScore, 100);
+  assert.equal(blocked.failOn, 'high');
+  assert.equal(blocked.passed, false);
+
+  const open = JSON.parse(run(dir, ['--max-score', '100', '--json']).stdout);
+  assert.equal(open.failOn, null);
+  assert.equal(open.passed, true);
+});
+
+test('failOn in the config applies, the flag wins, and a non-string value exits 2', (t) => {
+  const dir = makeMediumOnlyBranch(t);
+  writeFileSync(join(dir, '.slopcheckrc.json'), '{ "failOn": "medium" }');
+  assert.equal(run(dir, []).code, 1);
+  assert.equal(run(dir, ['--fail-on', 'high']).code, 0);
+
+  writeFileSync(join(dir, '.slopcheckrc.json'), '{ "failOn": 3 }');
+  const bad = run(dir, []);
+  assert.equal(bad.code, 2);
+  assert.match(bad.stderr, /failOn/);
 });

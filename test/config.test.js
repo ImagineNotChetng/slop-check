@@ -302,4 +302,5 @@ test('config reads failOn and rejects an unknown level', (t) => {
 
   const bad = loadConfig(dirWithConfig(t, '{ "failOn": "severe" }'));
   assert.equal(bad.failOn, null);
-  assert.match(bad.errors.join(' '), /failOn/);});
+  assert.match(bad.errors.join(' '), /failOn/);
+});

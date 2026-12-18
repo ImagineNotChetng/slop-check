@@ -146,11 +146,13 @@ export function formatGitlab(result) {
 
 export function formatJson(result, options = {}) {
   const maxScore = options.maxScore ?? null;
+  const failOn = options.failOn ?? null;
   const passed = options.passed ?? (maxScore === null || result.score <= maxScore);
   const output = {
     score: result.score,
     label: result.label,
     maxScore,
+    failOn,
     passed,
     base: result.base,
     mode: result.mode,

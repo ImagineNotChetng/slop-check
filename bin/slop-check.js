@@ -24,7 +24,7 @@ Options:
   --badge                  print a README badge for this score
   --format gitlab          print a GitLab Code Quality report (JSON)
   --max-score <n>          exit 1 if the score is above n
-  --fail-on <level>        exit 1 if any finding is high, medium or low
+  --fail-on <level>        exit 1 if a finding is at or above high, medium or low
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
   --explain <rule>         explain a rule with examples
@@ -311,7 +311,7 @@ function main() {
   if (flags.format === 'gitlab') {
     process.stdout.write(formatGitlab(result));
   } else if (flags.json) {
-    process.stdout.write(formatJson(result, { maxScore, passed }));
+    process.stdout.write(formatJson(result, { maxScore, failOn, passed }));
   } else if (flags.badge) {
     process.stdout.write(`${badgeMarkdown(result.score, result.color)}\n`);
   } else {

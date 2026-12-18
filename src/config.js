@@ -299,7 +299,9 @@ export function loadConfig(rootDir) {
     } else {
       config.errors.push(`"failOn" in ${CONFIG_FILE} must be "high", "medium" or "low"`);
     }
-  }  if (raw.maxScore !== undefined) {
+  }
+
+  if (raw.maxScore !== undefined) {
     if (Number.isInteger(raw.maxScore) && raw.maxScore >= 0 && raw.maxScore <= 100) {
       config.maxScore = raw.maxScore;
     } else {

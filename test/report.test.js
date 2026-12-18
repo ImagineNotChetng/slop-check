@@ -48,8 +48,9 @@ test('text report says when there is nothing to check', () => {
 
 test('json report has the documented keys', () => {
   const parsed = JSON.parse(formatJson(RESULT));
-  assert.deepEqual(Object.keys(parsed), ['score', 'label', 'maxScore', 'passed', 'base', 'mode', 'files', 'addedLines', 'findings']);
+  assert.deepEqual(Object.keys(parsed), ['score', 'label', 'maxScore', 'failOn', 'passed', 'base', 'mode', 'files', 'addedLines', 'findings']);
   assert.equal(parsed.maxScore, null);
+  assert.equal(parsed.failOn, null);
   assert.equal(parsed.passed, true);
   assert.equal(parsed.findings.length, 4);
 });
