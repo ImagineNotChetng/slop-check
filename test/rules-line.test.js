@@ -103,6 +103,18 @@ describe('focused-test', () => {
     assert.deepEqual(ruleIds('cart.test.js', lines), []);
   });
 
+  test('ignores a focused call shown as JSX text', () => {
+    // The backticks and the call are rendered text, not executable code (codex P2 on #184).
+    assertClean('focused-test', 'cart.test.tsx', 'render(<p>Use `test.only(name, fn)` to focus a test</p>);');
+    assertClean('focused-test', 'cart.test.jsx', 'render(<p>Use `it.only(name, fn)` to focus a test</p>);');
+    assertFlags('focused-test', 'cart.test.tsx', 'render(<p>{test.only(name, fn)}</p>);');
+    assertFlags('focused-test', 'cart.test.tsx', 'render(<p>{value /* } */ + test.only(name, fn)}</p>);');
+    assertFlags('focused-test', 'cart.test.tsx', 'const define = <T,>(x: T) => test.only("name", fn);');
+  assertFlags('focused-test', 'cart.test.tsx', 'type Identity = <T>(x: T) => T; test.only("name", fn);');
+    assertFlags('focused-test', 'cart.test.jsx', 'const A = <p>{`outer ${`inner } text`} tail` + test.only("name", fn)}</p>;');
+    assertFlags('focused-test', 'cart.test.jsx', "render(<p>{fdescribe('suite', fn)}</p>);");
+  });
+
   test('ignores skipped tests, other methods, strings and comments', () => {
     for (const line of [
       "xit('cart', checkCart);",
@@ -323,6 +335,9 @@ describe('change-history-comment', () => {
 describe('narration-comment', () => {
   test('flags the AI talking', () => {
     assertFlags('narration-comment', 'a.js', '// Let me check');
+    assertFlags('narration-comment', 'cart.jsx', 'const A = <p>" <_Child>child</_Child> "</p>; // Let me check');
+    assertFlags('narration-comment', 'cart.test.tsx', 'type Identity = <T>(x: T) => T; // Let me check');
+    assertFlags('narration-comment', 'cart.test.tsx', 'type F = { <T>(x: T): T }; // Let me check');
     assertFlags('narration-comment', 'a.js', '// As requested, retry twice');
     assertFlags('narration-comment', 'a.js', "// I've added a guard so this does not crash");
     assertFlags('narration-comment', 'a.js', '// I have updated the cache key');
