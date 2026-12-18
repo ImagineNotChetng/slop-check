@@ -366,9 +366,9 @@ same name). Run slop-check when the turn stops:
 }
 ```
 
-The output lands in the transcript next to the turn that caused it. This
-command does not stop anything: a score over 30 exits 1, and the hook reports
-it.
+The output lands in the transcript next to the turn that caused it. A score
+over 30 makes the command exit 1. Whether exit 1 blocks a turn is the agent's
+own rule, so read your agent's hook docs.
 
 An agent that feeds hook failures back to the model wants exit code 2 for a
 blocked turn, and a plain exit 1 for a run you want to see but not block. A
@@ -388,8 +388,11 @@ esac
 out=$(npx --yes @tisankan/slop-check --max-score 30 2>&1)
 rc=$?
 [ -n "$out" ] && printf '%s\n' "$out" >&2
-[ "$rc" -eq 0 ] && exit 0
-exit 2
+case "$rc" in
+  0) exit 0 ;;   # clean: the turn ends
+  1) exit 2 ;;   # score above 30: refuse once, the model reads the findings
+  *) exit 1 ;;   # usage or git error: show it, do not block
+esac
 ```
 
 Save it as `scripts/slop-check-turn.sh`, `chmod +x` it, and point the agent's
@@ -397,6 +400,33 @@ hook at it. With the wrapper, a turn that leaves slop behind is refused once,
 the model reads the findings in the same session, and a continuation the hook
 itself started is allowed to end. The `case` reads the flag from the hook's JSON
 on stdin without a parser, so it is a string test, not a JSON one.
+
+What each exit code does in the wrapper:
+
+- `0`: the score is at or below 30, or there was nothing to check. The turn ends.
+- `1` from slop-check (score above 30): the wrapper exits `2`, so the agent shows
+  the findings to the model once.
+- `2` from slop-check (a usage error, a git error, a broken `.slopcheckrc.json`,
+  or not inside a git repository), or `npx` not found: the wrapper exits `1`, so
+  the problem is shown but the turn is not blocked.
+
+The wrapper was run by hand in a scratch git repository with the hook's JSON on
+stdin, and it gave the exit codes above for a clean edit, a score of 100, a new
+untracked file with findings, a directory that is not a git repository, a broken
+`.slopcheckrc.json` and a missing `npx`. With `"stop_hook_active": true` (compact and spaced) it exited `0`
+even with findings. It was not run inside an agent, so what an agent does with
+exit `2`, and when it sets `stop_hook_active`, comes from the agent's hook docs and
+is not tested here.
+
+To get past a finding the model cannot fix, add `slop-check-ignore` to that line
+(see [Config](#config)) or list the file under `ignore` in `.slopcheckrc.json`.
+
+A new file the agent wrote is checked even before `git add`, as long as git
+does not ignore it ([#11](https://github.com/tisankanj/slop-check/issues/11)).
+
+`npx --yes` checks the registry on every turn. A global install
+(`npm i -g @tisankan/slop-check`, then `slop-check --max-score 30` in the hook
+and the wrapper) avoids that.
 
 ## All options
 
