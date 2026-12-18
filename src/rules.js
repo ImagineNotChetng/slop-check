@@ -10,6 +10,91 @@ const LOW = 1;
 const TYPESCRIPT_EXTENSIONS = ['ts', 'tsx', 'mts', 'cts'];
 const JAVASCRIPT_EXTENSIONS = ['js', 'jsx', 'mjs', 'cjs', ...TYPESCRIPT_EXTENSIONS];
 
+// A test that cannot fail tests nothing (#186). The assertions name the literal
+// `true`; `expect(result).toBe(true)` and `assert result` compare a real value
+// and stay clean, and `it.todo` is Jest's own way to list a planned test.
+// A quoted name may hold escapes, but the two alternatives must not both eat a
+// backslash or a long escaped name backtracks exponentially (codex P1 on #199).
+const PLACEHOLDER_TEST_ASSERTIONS = [
+  // The matcher argument has to be the whole `true` literal: `true?` also matched a
+  // variable named `tru`, which can be false (codex P2 on #199).
+  /\b(?:expect|assert)\s*\(\s*true\s*\)\.(?:toBe|toEqual|toBeTruthy)\s*\(\s*true\s*\)/,
+  /\bexpect\s*\(\s*true\s*\)\.toBeTruthy\s*\(\s*\)/,
+];
+
+// The tracked code view replaces string titles with `""`; a template title with `${...}`
+// keeps interpolation tokens after that placeholder until the closing `}`. Bound the
+// title scan so it cannot cross the separator into the test body (codex P2 on #199).
+const EMPTY_TEST_CALLBACK = /^\s*(?:async\s*)?(?:\(\s*\)\s*=>\s*\{\s*\}|function\s*\(\s*\)\s*\{\s*\})\s*,?\s*\)/;
+
+function hasPlaceholderTestCall(code) {
+  for (const match of code.matchAll(/\b(?:it|test|specify)\s*\(\s*/g)) {
+    const start = match.index + match[0].length;
+    if (!code.startsWith('""', start)) {
+      continue;
+    }
+    let depth = 0;
+    let separator = -1;
+    for (let i = start + 2; i < code.length; i += 1) {
+      const char = code[i];
+      if (char === '"' && code[i + 1] === '"') {
+        i += 1;
+        continue;
+      }
+      if (char === '(' || char === '[' || char === '{') {
+        depth += 1;
+      } else if (char === ')' || char === ']' || char === '}') {
+        if (depth === 0) {
+          if (char === ')') {
+            break;
+          }
+          continue;
+        }
+        depth -= 1;
+      } else if (char === ',' && depth === 0) {
+        separator = i;
+        break;
+      }
+    }
+    if (separator !== -1 && EMPTY_TEST_CALLBACK.test(code.slice(separator + 1))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Python: a `def test_...` whose whole body is `assert True` (#186). One line cannot tell
+// a test body from a helper, a fixture string or a test of a test runner, so the line
+// above must be the test header and the lines below must leave its body. A one-line
+// `def test_x(): pass` counts only at module or top-level class depth: deeper ones are
+// usually fixtures inside a test of unittest or pytest themselves. A `pass` body on its
+// own line is not read: skipped tests and abstract hooks are written that way by hand.
+const PYTHON_TEST_HEADER = /^(\s*)(?:async\s+)?def\s+test_\w*\s*\([^)]*\)\s*(?:->\s*[^:]+)?:\s*$/;
+const PYTHON_ONE_LINE_PASS = /^(\s*)(?:async\s+)?def\s+test_\w*\s*\([^)]*\)\s*(?:->\s*[^:]+)?:\s*pass\s*$/;
+const PYTHON_ONLY_STATEMENT = /^\s*assert True\s*$/;
+const MAX_ONE_LINE_TEST_INDENT = 4;
+
+function indentOf(text) {
+  return text.length - text.trimStart().length;
+}
+
+function isPlaceholderPythonTest(ctx) {
+  const code = codeBeforeComment(ctx.text, '#');
+  const oneLine = PYTHON_ONE_LINE_PASS.exec(code);
+  if (oneLine) {
+    return oneLine[1].length <= MAX_ONE_LINE_TEST_INDENT;
+  }
+  if (!PYTHON_ONLY_STATEMENT.test(code) || !ctx.previous) {
+    return false;
+  }
+  const header = PYTHON_TEST_HEADER.exec(codeBeforeComment(ctx.previous.text, '#'));
+  if (!header || indentOf(ctx.text) <= header[1].length) {
+    return false;
+  }
+  const below = ctx.lookahead.find((line) => line.text.trim() !== '');
+  return !below || indentOf(below.text) <= header[1].length;
+}
+
 const PLACEHOLDER_CODE = [
   /^(?:\.{3}|…)\s*[([]?\s*(?:existing|rest of|remaining|other|previous|unchanged|keep (?:the )?rest)\b/i,
   // The same leftover worded as a sentence or a bracketed tag (#36). The sentence must end
@@ -69,6 +154,13 @@ const DEBUG_PRINT_BY_EXTENSION = Object.fromEntries(
 );
 
 const TYPESCRIPT_ESCAPES = [/\bas any\b/, /:\s*any\b(?![\w$])/];
+
+const LINT_ESCAPE_EXTENSIONS = [...JAVASCRIPT_EXTENSIONS, 'py', 'go', 'java', 'kt', 'kts', 'cs'];
+const ESLINT_BARE_DISABLE = /^eslint-disable(?:-(?:next-)?line)?(?:\s+--.*)?$/;
+const PYTHON_BARE_LINT_DISABLE = /^(?:noqa(?:\s*:)?\s*$|pylint:\s*disable\s*=\s*all(?:\s|$|,))/i;
+const GO_BARE_NOLINT = /^nolint(?::all)?(?:\s*\/\/.*)?$/;
+const JVM_SUPPRESS_ALL = /@SuppressWarnings\s*\(\s*(?:value\s*=\s*)?\{?\s*"all"\s*\}?\s*\)/i;
+const CSHARP_BARE_PRAGMA = /^\s*#pragma\s+warning\s+disable\s*$/;
 
 const HISTORY_CHANGE = /^(?:updated|changed|modified|refactored|replaced)\s+(?:to|from)\b/i;
 // A past participle also describes the state of a value ("Converted to UTC before we compare"),
@@ -235,6 +327,160 @@ function isScriptFile(file) {
 // Blank out string contents so `'pick: any'` is not read as a type.
 function withoutStrings(text) {
   return text.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
+}
+
+const JSX_EXTENSIONS = ['jsx', 'tsx'];
+const JSX_TAG_START = /[A-Za-z/>]/;
+const JSX_NOT_A_TAG_CLOSER = new Set(['=', '-', '!', '<', '>']);
+const JSX_NOT_IN_A_TAG_BODY = new Set(['&', '|', '?', ';', '%']);
+
+// Finds the closing `}` of a `{...}` JSX expression, skipping strings, comments, and regexes.
+function skipJsxBraces(text, open) {
+  let depth = 0;
+  let quote = null;
+  for (let i = open; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end === -1) {
+        return text.length;
+      }
+      i = end + 1;
+      continue;
+    }
+    if (char === '/' && text[i + 1] === '/') {
+      return text.length;
+    }
+    if (char === '/' && /[=(,:[!?;{]/.test(text.slice(0, i).trimEnd().slice(-1))) {
+      let inClass = false;
+      let end = -1;
+      for (let j = i + 1; j < text.length; j += 1) {
+        if (text[j] === '\\') {
+          j += 1;
+        } else if (text[j] === '[') {
+          inClass = true;
+        } else if (text[j] === ']') {
+          inClass = false;
+        } else if (text[j] === '/' && !inClass) {
+          end = j;
+          break;
+        }
+      }
+      if (end !== -1) {
+        i = end;
+        continue;
+      }
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+    } else if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return i + 1;
+      }
+    }
+  }
+  return text.length;
+}
+
+// Reads a JSX opening or closing tag at `open`; returns null for comparisons, type arguments,
+// and other `<` operators.
+function readJsxTag(text, open) {
+  if (text[open] !== '<') {
+    return null;
+  }
+  const next = text[open + 1] ?? '';
+  if (!JSX_TAG_START.test(next)) {
+    return null;
+  }
+  if (next !== '/' && open > 0 && /[\w$]/.test(text[open - 1])) {
+    return null;
+  }
+  let quote = null;
+  for (let i = open + 1; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === '\\') {
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (char === '{') {
+      i = skipJsxBraces(text, i) - 1;
+      continue;
+    }
+    if (char === '>') {
+      if (JSX_NOT_A_TAG_CLOSER.has(text[i - 1])) {
+        return null;
+      }
+      return { end: i, closing: next === '/', selfClosing: text[i - 1] === '/' };
+    }
+    if (JSX_NOT_IN_A_TAG_BODY.has(char)) {
+      return null;
+    }
+  }
+  return null;
+}
+
+// JSX text renders to the user rather than executing, so a placeholder shown as text is
+// not a test that cannot fail. `{...}` expressions stay executable and are kept.
+// Preserve the open-element depth across source lines so multiline JSX is elided too.
+export function withoutJsxTextLines(codes, extension) {
+  if (!JSX_EXTENSIONS.includes(extension)) {
+    return codes;
+  }
+  let open = 0;
+  return codes.map((code) => {
+    let out = '';
+    let i = 0;
+    while (i < code.length) {
+      const tag = readJsxTag(code, i);
+      if (tag) {
+        out += code.slice(i, tag.end + 1);
+        i = tag.end + 1;
+        if (tag.closing) {
+          open = Math.max(0, open - 1);
+        } else if (!tag.selfClosing) {
+          open += 1;
+        }
+        continue;
+      }
+      if (open > 0) {
+        if (code[i] === '{') {
+          const end = skipJsxBraces(code, i);
+          out += code.slice(i, end);
+          i = end;
+          continue;
+        }
+        out += ' ';
+        i += 1;
+        continue;
+      }
+      out += code[i];
+      i += 1;
+    }
+    return out;
+  });
+}
+
+function withoutJsxText(code, extension) {
+  return withoutJsxTextLines([code], extension)[0];
 }
 
 // Cuts off a trailing comment but keeps string contents, so `"debug: #{x}"` in
@@ -516,6 +762,52 @@ function isPlaceholderStub(ctx) {
   return pattern.test(code);
 }
 
+function isLintEscape(ctx) {
+  const ext = ctx.file.extension;
+  if (JAVASCRIPT_EXTENSIONS.includes(ext)) {
+    return ctx.comment !== null && ESLINT_BARE_DISABLE.test(ctx.comment);
+  }
+  if (ext === 'py') {
+    return ctx.comment !== null && PYTHON_BARE_LINT_DISABLE.test(ctx.comment);
+  }
+  if (ext === 'go') {
+    return ctx.comment !== null && GO_BARE_NOLINT.test(ctx.comment);
+  }
+  if (ctx.isCommentLine) {
+    return false;
+  }
+  const code = codeBeforeComment(ctx.text, '//').replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '');
+  if (ext === 'cs') {
+    return CSHARP_BARE_PRAGMA.test(code);
+  }
+  return JVM_SUPPRESS_ALL.test(code);
+}
+
+const FOCUSED_CALL = /(?<![\p{ID_Continue}$\u200c\u200d])(?:(?:test\s*\.\s*describe|describe|it|test|context|suite)(?:\s*\.\s*(?:concurrent|serial|parallel))*\s*\.\s*only(?:\s*\.\s*each)?|(fit|fdescribe))\s*\(/gu;
+
+// Jasmine's fit('name', fn) is a statement that opens with a quoted name. A test of a
+// library that exports its own fit(), such as `const scale = fit(box)`, is not a focus.
+function isJasmineFocus(code, match) {
+  const before = code.slice(0, match.index).trimEnd();
+  const after = code.slice(match.index + match[0].length).trimStart();
+  const startsStatement = before === '' || /[;{}]$/.test(before);
+  return startsStatement && (after === '' || after.startsWith('""'));
+}
+
+function isFocusedTest({ code }) {
+  for (const match of code.matchAll(FOCUSED_CALL)) {
+    const before = code.slice(0, match.index).trimEnd();
+    if (before.endsWith('.') || before.endsWith('#')) {
+      continue;
+    }
+    if (match[1] && !isJasmineFocus(code, match)) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 export const RULES = [
   {
     id: 'empty-catch',
@@ -527,6 +819,16 @@ export const RULES = [
     check: isEmptyCatch,
   },
   {
+    id: 'focused-test',
+    weight: HIGH,
+    defaultOn: true,
+    scope: 'line',
+    needsCode: true,
+    message: 'Remove the test focus so the other tests run too.',
+    appliesTo: (file) => isCodeFile(file) && file.isTest && JAVASCRIPT_EXTENSIONS.includes(file.extension),
+    check: isFocusedTest,
+  },
+  {
     id: 'placeholder-code',
     weight: HIGH,
     defaultOn: true,
@@ -535,6 +837,36 @@ export const RULES = [
     appliesTo: isCodeFile,
     check: (ctx) => (ctx.comment !== null && matchesAny(ctx.comment, PLACEHOLDER_CODE))
       || isPlaceholderStub(ctx),
+  },
+  {
+    id: 'placeholder-test',
+    weight: MEDIUM,
+    defaultOn: true,
+    scope: 'line',
+    needsCode: true,
+    message: 'This test cannot fail, so it checks nothing.',
+    appliesTo: (file) => file.isTest && (JAVASCRIPT_EXTENSIONS.includes(file.extension) || file.extension === 'py'),
+    check: (ctx) => {
+      if (ctx.isCommentLine && !JAVASCRIPT_EXTENSIONS.includes(ctx.file.extension)) {
+        return false;
+      }
+      if (ctx.file.extension === 'py') {
+        // A trailing `# smoke test` annotation must not hide the placeholder
+        // (codex P2 on #199).
+        return isPlaceholderPythonTest(ctx);
+      }
+      // A fixture string or a trailing comment can hold the same text, and neither
+      // is a test that cannot fail (codex P2 on #199). The tracked JavaScript code
+      // view also elides lines inside a multiline template fixture, not just
+      // same-line strings (codex P2 on #199). Leading block comments can also leave
+      // executable code on the same line, so inspect the tracked view there too
+      // (codex P2 on #199).
+      const code = ctx.jsxCode ?? withoutJsxText(ctx.code ?? codeBeforeComment(ctx.text, '//'), ctx.file.extension);
+      if (matchesAny(withoutStrings(code), PLACEHOLDER_TEST_ASSERTIONS)) {
+        return true;
+      }
+      return hasPlaceholderTestCall(code);
+    },
   },
   {
     id: 'catch-rethrow',
@@ -595,6 +927,15 @@ export const RULES = [
       }
       return !ctx.isCommentLine && matchesAny(withoutStrings(ctx.text), TYPESCRIPT_ESCAPES);
     },
+  },
+  {
+    id: 'lint-escape',
+    weight: LOW,
+    defaultOn: true,
+    scope: 'line',
+    message: 'Linter silenced without naming a rule. Name the rule or fix the warning.',
+    appliesTo: (file) => !file.isTest && LINT_ESCAPE_EXTENSIONS.includes(file.extension),
+    check: isLintEscape,
   },
   {
     id: 'change-history-comment',
