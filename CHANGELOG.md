@@ -83,6 +83,13 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
+- In `.jsx` and `.tsx` files, a backtick in JSX text is a character the page shows, not the
+  start of a template literal, so the comments below it are read again. Template literals in
+  code, in a `{...}` expression, after a type argument (`styled(Button)<Props>`) and after a
+  generic arrow function (`<T,>(x: T) => `) still carry to the next line. Text that is split
+  over several lines (`<p>`, the text, `</p>`) is not read yet
+  ([#181](https://github.com/tisankanj/slop-check/issues/181)).
+
 - `npm run calibrate` now caches cloned repositories in
   `node_modules/.cache/slop-check-calibrate/` instead of `.calibrate-cache/`, so `node --test`
   does not pick up test files inside the cloned repositories on Node 20. An existing

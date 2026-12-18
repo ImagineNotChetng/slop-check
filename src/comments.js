@@ -162,9 +162,9 @@ function isShift(text, index, extension) {
 // `>`, so `a < b` is a comparison (codex P2 on #184).
 const JSX_TAG_START = /[\p{ID_Start}$_/>]/u;
 const NOT_A_TAG_CLOSER = new Set(['=', '-', '!', '<', '>']);
-// An identifier right before `<` makes it a TypeScript type argument
-// (`Array.of<string>(...)`), not an element (codex P2 on #184).
-const IDENTIFIER_CHAR = /[\w$]/;
+// An identifier, `)` or `]` right before `<` makes it a TypeScript type argument
+// (`Array.of<string>(...)`, `styled(Button)<Props>`), not an element.
+const IDENTIFIER_CHAR = /[\w$)\]]/;
 
 // Characters that cannot appear in a tag's attribute list outside braces or a
 // string. Their presence in a tag body makes it a comparison or a ternary
@@ -202,7 +202,7 @@ function isTypeHeaderContext(text, open) {
 function isGenericArrowHeader(text, open) {
   const before = text.slice(0, open).trimEnd();
   const typeContext = isTypeHeaderContext(text, open);
-  if (before !== '' && !typeContext && !/[=(,:;!?&|[{]$/.test(before) && !/\breturn$/.test(before)) {
+  if (before !== '' && !typeContext && !/[=(,:;!?&|[{]$/.test(before) && !/\b(?:return|async|default)$/.test(before)) {
     return false;
   }
   let depth = 0;
@@ -276,16 +276,19 @@ function isGenericArrowHeader(text, open) {
 
 // Reads a tag that starts at `open`, such as `<p>`, `<br />` or `</p>`. A `>` of an
 // operator, a comparison, or a type argument closes no tag, so that case is null.
-function readJsxTag(text, open) {
+function readJsxTag(text, open, insideText) {
   const next = text[open + 1] ?? '';
   // Only an opening tag can be a type argument (`Array.of<string>`); a closing one
-  // always ends an element, even right after a word (codex P2 on #184).
-  const afterIdentifier = next !== '/' && open > 0 && IDENTIFIER_CHAR.test(text[open - 1]);
+  // always ends an element, even right after a word. Inside JSX text a word before `<`
+  // is text (`Hello<b>world</b>`), so no type argument is possible there.
+  const afterIdentifier = !insideText && next !== '/' && open > 0 && IDENTIFIER_CHAR.test(text[open - 1]);
   if (!JSX_TAG_START.test(next) || afterIdentifier || isGenericArrowHeader(text, open)) {
     return null;
   }
   const close = text.indexOf('>', open + 1);
-  if (close === -1 || NOT_A_TAG_CLOSER.has(text[close - 1]) || isOperatorBody(text, open + 1, close)) {
+  // The `>` of a fragment `<>` is right after the `<`, so the `<` before it is not a `<<`.
+  const closerIsOperator = close > open + 1 && NOT_A_TAG_CLOSER.has(text[close - 1]);
+  if (close === -1 || closerIsOperator || isOperatorBody(text, open + 1, close)) {
     return null;
   }
   return {
@@ -387,17 +390,20 @@ function skipJsxExpression(text, open) {
   return text.length;
 }
 
-// Walks the line from its start so a `<` inside a JavaScript string is not read as
-// a tag: `const tag = "<span>"; // Let me check` keeps its comment (codex P2 on #184).
-// The walk also tells a text quote from a string opener, so an apostrophe in JSX text
-// does not open a string that eats the rest of the line (codex P2 on #184).
-function isJsxText(text, index) {
+// Walks the line once from its start and marks every position that is JSX text, so a
+// `<` inside a JavaScript string is not read as a tag: `const tag = "<span>"; // Let me
+// check` keeps its comment. The walk also tells a text quote from a string opener, so an
+// apostrophe in JSX text does not open a string that eats the rest of the line. One walk
+// per line, not one per character: a long line would otherwise cost far more than it is
+// worth. `openAtEnd` says the line ends inside an element.
+function readJsxText(text) {
+  const mask = new Uint8Array(text.length);
   // Each open element is one entry, so closing a child returns to its parent's
-  // text instead of ending it (codex P2 on #184).
+  // text instead of ending it.
   const open = [];
   let quote = null;
 
-  for (let i = 0; i < index; i += 1) {
+  for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
 
     if (quote) {
@@ -410,8 +416,8 @@ function isJsxText(text, index) {
     }
 
     // A block comment in JavaScript is a comment, not JSX text: `<p>` inside it must
-    // not open an element and hide a real comment later on the line (codex P2 on
-    // #184). Inside open JSX text a `/*` is rendered text, not a JavaScript comment.
+    // not open an element and hide a real comment later on the line. Inside open JSX
+    // text a `/*` is rendered text, not a JavaScript comment.
     if (open.length === 0 && char === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
       if (end === -1) {
@@ -423,22 +429,15 @@ function isJsxText(text, index) {
 
     if (open.length > 0) {
       if (char === '{') {
-        const end = skipJsxExpression(text, i);
-        // `{` switches back to JavaScript, so positions inside the expression are
-        // not JSX text (codex P2 on #184).
-        if (index < end) {
-          return false;
-        }
-        i = end - 1;
+        // `{` switches back to JavaScript: it and its expression are not JSX text.
+        i = skipJsxExpression(text, i) - 1;
         continue;
       }
+      mask[i] = 1;
       if (char === '<') {
-        const tag = readJsxTag(text, i);
+        const tag = readJsxTag(text, i, true);
         if (tag) {
           // A position inside a tag is not text, even for a child element.
-          if (index <= tag.end) {
-            return false;
-          }
           i = tag.end;
           if (tag.closing) {
             open.pop();
@@ -453,11 +452,8 @@ function isJsxText(text, index) {
     if (QUOTES.includes(char)) {
       quote = char;
     } else if (char === '<') {
-      const tag = readJsxTag(text, i);
+      const tag = readJsxTag(text, i, false);
       if (tag) {
-        if (index <= tag.end) {
-          return false;
-        }
         i = tag.end;
         if (!tag.closing && !tag.selfClosing) {
           open.push(true);
@@ -466,13 +462,13 @@ function isJsxText(text, index) {
     }
   }
 
-  // A `{` at this position opens a JavaScript expression inside JSX children;
-  // keep that opener in the extracted code stream (codex P2 on #184).
-  return open.length > 0 && text[index] !== '{';
+  return { mask, openAtEnd: open.length > 0 };
 }
 
 function findInlineMarker(text, marker, extension, state, code) {
   let quote = state?.quote ?? null;
+  // A line without `<` holds no tag, so it holds no JSX text either.
+  const jsx = JSX_EXTENSIONS.has(extension) && text.includes('<') ? readJsxText(text) : null;
   // Each open ${...} expression has its own brace depth; a nested template
   // can start another expression before the outer one ends.
   const interpolation = state?.interpolation;
@@ -532,7 +528,7 @@ function findInlineMarker(text, marker, extension, state, code) {
     // codex P2 on #184). A text node that spills onto the next line has no tag on
     // that line to prove it, so the skipped backtick is remembered until its
     // partner is skipped too.
-    if (JSX_EXTENSIONS.has(extension) && isJsxText(text, i)) {
+    if (jsx?.mask[i]) {
       if (state && char === '`') {
         state.jsxBacktick = !state.jsxBacktick;
       }
@@ -571,6 +567,9 @@ function findInlineMarker(text, marker, extension, state, code) {
     if (startsHere && !shellWord && (afterSpace || state)) {
       if (state) {
         state.quote = null;
+        if (jsx && !jsx.openAtEnd) {
+          state.jsxBacktick = false;
+        }
       }
       return afterSpace ? i : -1;
     }
@@ -604,6 +603,12 @@ function findInlineMarker(text, marker, extension, state, code) {
     const multiline = (quote && SHELL_EXTENSIONS.has(extension))
       || (quote === '`' && BACKTICK_EXTENSIONS.has(extension)) || quote?.length === 3;
     state.quote = multiline || (code && continuedQuote) ? quote : null;
+    // A backtick skipped in JSX text waits for its partner on a later line only while
+    // the text is still open. A line whose elements all closed has seen the whole text
+    // node, so a leftover backtick must not swallow the next real template opener.
+    if (jsx && !jsx.openAtEnd) {
+      state.jsxBacktick = false;
+    }
   }
   return -1;
 }

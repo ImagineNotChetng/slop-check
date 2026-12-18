@@ -374,3 +374,57 @@ test('a template literal in code still carries to the next line', () => {
   assert.equal(getComment('const text = `a ${b} c', 'slash', 'tsx', state), null);
   assert.equal(state.quote, '`');
   assert.equal(getComment('end`; // keep me', 'slash', 'tsx', state), 'keep me');});
+
+function openTemplate(line, extension = 'tsx') {
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  getComment(line, 'slash', extension, state);
+  return state;
+}
+
+test('a tagged template after a call is not JSX text', () => {
+  // `styled(Button)<Props>` holds a type argument, so its template carries to the next line.
+  assert.equal(openTemplate('const B = styled(Button)<Props>`').quote, '`');
+  assert.equal(openTemplate('const B = styled.div<Props>`').quote, '`');
+  assert.equal(openTemplate("const B = styled('div')<Props>`").quote, '`');
+});
+
+test('a fragment holds JSX text too', () => {
+  const state = openTemplate('const A = <>Press the ` key</>;');
+  assert.equal(state.quote, null);
+  assert.equal(getComment('const b = 2; // let me check this', 'slash', 'tsx', state), 'let me check this');
+});
+
+test('a backtick after an element that follows a word is JSX text', () => {
+  const state = openTemplate('const A = <p>Hello<b>world</b> and ` key</p>;');
+  assert.equal(state.quote, null);
+});
+
+test('a backtick in closed JSX text does not swallow the next template literal', () => {
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('const A = <p>Press the ` key</p>;', 'slash', 'tsx', state), null);
+  assert.equal(getComment('const t = `', 'slash', 'tsx', state), null);
+  assert.equal(state.quote, '`');
+  assert.equal(getComment('// Let me check', 'slash', 'tsx', state), null);
+  assert.equal(getComment('`;', 'slash', 'tsx', state), null);
+  assert.equal(getComment('// real comment', 'slash', 'tsx', state), 'real comment');
+});
+
+test('a long line of tag-like text is read in linear time', () => {
+  const line = 'x=<T,'.repeat(200);
+  const start = process.hrtime.bigint();
+  getComment(`${line} // note`, 'slash', 'tsx', { quote: null, interpolation: [], inBlock: false, heredocs: [] });
+  const milliseconds = Number(process.hrtime.bigint() - start) / 1e6;
+  assert.ok(milliseconds < 100, `took ${milliseconds} ms`);
+});
+
+test('a generic arrow function after async or default is not a JSX tag', () => {
+  assert.equal(openTemplate('const f = async <T,>(x: T) => `').quote, '`');
+  assert.equal(openTemplate('export default <T,>(x: T) => `').quote, '`');
+});
+
+test('a backtick in JSX text before a comment does not swallow the next template literal', () => {
+  const state = { quote: null, interpolation: [], inBlock: false, heredocs: [] };
+  assert.equal(getComment('const A = <p>Press the ` key</p>; // note', 'slash', 'tsx', state), 'note');
+  assert.equal(getComment('const t = `', 'slash', 'tsx', state), null);
+  assert.equal(state.quote, '`');
+});
