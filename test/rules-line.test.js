@@ -597,6 +597,17 @@ describe('every line', () => {
     assert.deepEqual(ruleIds('a.py', ['#slop-check-ignore-file', 'debugger;']), []);
     assert.deepEqual(ruleIds('README.md', ['<!-- slop-check-ignore-file -->', 'It is a game-changer.']), []);
   });
+  test('also reads the markers after the --, --[[ and {- openers of SQL, Lua and Haskell (#49)', () => {
+    const block = (open, close) => [
+      `${open} slop-check-ignore-start ${close}`,
+      'x = "YOUR_API_KEY"',
+      `${open} slop-check-ignore-end ${close}`,
+      'y = "YOUR_API_KEY"',
+    ];
+    assert.deepEqual(ruleIds('a.sql', block('--', '')), ['placeholder-value']);
+    assert.deepEqual(ruleIds('a.lua', block('--[[', ']]')), ['placeholder-value']);
+    assert.deepEqual(ruleIds('a.hs', block('{-', '-}')), ['placeholder-value']);
+  });
   test('does not read a marker in a string or code span that starts with a comment opener (#49)', () => {
     assert.deepEqual(ruleIds('a.js', ["const m = '// slop-check-ignore-file';", 'debugger;']), ['debug-leftover']);
     assert.deepEqual(ruleIds('a.js', ['const m = "/* slop-check-ignore-start */";', 'debugger;']), ['debug-leftover']);
