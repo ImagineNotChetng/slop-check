@@ -7,6 +7,14 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `placeholder-value` flags unfilled template blanks in Markdown (`.md`, `.mdx`),
+  covering template GitHub/GitLab clone URLs, bracketed author or project blanks,
+  example contact addresses and repository URL tags, while leaving `CONTRIBUTING`
+  files, replacement instructions and code-style setup examples like
+  `export API_KEY=YOUR_API_KEY` alone ([#187](https://github.com/tisankanj/slop-check/issues/187)).
+  An example address in quotes or after `mailto:` (a code sample), and any Markdown file with
+  `template` in its path (issue and pull request templates), are skipped too. The finding in
+  Markdown reads "Template blank left in the docs."
 - `placeholder-code` flags Kotlin `TODO()` calls (in `.kt` and `.kts`) and C#
   `throw new NotImplementedException()` stubs (in `.cs`) outside test files
   ([#188](https://github.com/tisankanj/slop-check/issues/188)).

@@ -215,6 +215,52 @@ const PLACEHOLDER_VALUES = [
 const ASSIGNED = /[=:(\[,]\s*$/;
 const PROSE_BEFORE = /[A-Za-z]{2,}[.!?,]?\s+$/;
 
+const MARKDOWN_EXTENSIONS = ['md', 'mdx'];
+
+const MARKDOWN_PLACEHOLDER_VALUES = [
+  /\b(?:github|gitlab)\.com[/:]your-?username\//i,
+  // A bracket right after a word or a ] is a Mermaid node label (G[insert row]) or a
+  // reference link, not a blank.
+  /(?<![\w\]])\[\s*(?:your\s+(?:name|email|company)|project\s+name|insert\s+[^\]\n]+)\]/i,
+  // An address in quotes or after mailto: sits in a code sample, where the reader fills it in.
+  /(?<!mailto:)(?<!['"`])\byour-?email@example\.com\b/i,
+  /<(?:repository-url|your-repo-url)>/i,
+];
+
+// A Markdown line that tells the reader to replace a template value is an instruction,
+// not a blank left behind.
+const REPLACE_BEFORE = /\b(?:replac(?:e|ing)|substitut(?:e|ing)|instead of)\b/i;
+const REPLACE_AFTER = /\b(?:should|must|to|can|needs?\s+to)\s+be\s+(?:replaced|substituted|changed)\b/i;
+
+function isMarkdownFile(file) {
+  return MARKDOWN_EXTENSIONS.includes(file.extension);
+}
+
+// Issue and pull request templates, and any file named template, hold blanks on purpose.
+function isTemplateFile(file) {
+  return /(?:^|[/_.-])templates?(?:[/_.-]|$)/.test(file.path.toLowerCase());
+}
+
+function isContributingFile(file) {
+  const name = file.path.split('/').pop().toLowerCase();
+  return /^contributing(?:\.|$)/.test(name);
+}
+
+function isMarkdownPlaceholderValue(text) {
+  for (const pattern of MARKDOWN_PLACEHOLDER_VALUES) {
+    const match = pattern.exec(text);
+    if (match === null) {
+      continue;
+    }
+    const before = text.slice(0, match.index);
+    const after = text.slice(match.index + match[0].length);
+    if (!REPLACE_BEFORE.test(before) && !REPLACE_AFTER.test(after)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isPlaceholderValue(text) {
   for (const pattern of PLACEHOLDER_VALUES) {
     const match = pattern.exec(text);
@@ -978,8 +1024,15 @@ export const RULES = [
     defaultOn: true,
     scope: 'line',
     message: 'Placeholder value left in real code.',
-    appliesTo: (file) => isCodeFile(file) && !file.isTest && !file.isExample,
-    check: (ctx) => !ctx.isCommentLine && isPlaceholderValue(ctx.text),
+    messageFor: (file) => (isMarkdownFile(file) ? 'Template blank left in the docs.' : null),
+    appliesTo: (file) => !file.isTest && !file.isExample
+      && (isCodeFile(file) || (isMarkdownFile(file) && !isContributingFile(file) && !isTemplateFile(file))),
+    check: (ctx) => {
+      if (isMarkdownFile(ctx.file)) {
+        return isMarkdownPlaceholderValue(ctx.text);
+      }
+      return !ctx.isCommentLine && isPlaceholderValue(ctx.text);
+    },
   },
   {
     id: 'restating-comment',

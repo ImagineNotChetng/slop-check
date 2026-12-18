@@ -390,16 +390,24 @@ user.passwordHash = await hashPassword(input.password);
 
 ## placeholder-value
 
-Medium. On by default. Skips markdown, test files, example files and files such
-as `.env.example` or `config.sample.json`. An example file is one named
+Medium. On by default. Skips test files, example files, `CONTRIBUTING` Markdown files
+and files such as `.env.example` or `config.sample.json`. An example file is one named
 `*.example.*` or `*.sample.*`, or any file inside an `example`, `examples`,
 `sample`, `samples`, `demo`, `demos` or `fixtures` folder. Folders under `java/`,
 `kotlin/`, `scala/` or `groovy/` are a package name, so `com/example/demo` is not one.
 
-Catches values like `your-api-key-here`, `YOUR_API_KEY`, `"<your-server-url>"`,
-`REPLACE_ME` and `"changeme"` in code.
+In code, catches values like `your-api-key-here`, `YOUR_API_KEY`,
+`"<your-server-url>"`, `REPLACE_ME` and `"changeme"`.
 
-Why: a placeholder that reaches main is a bug waiting for the first request.
+In Markdown (`.md`, `.mdx`), catches template blanks only:
+
+- `github.com/yourusername/`, `github.com/your-username/` and the same on `gitlab.com`;
+- `[Your Name]`, `[Your Email]`, `[Your Company]`, `[Project Name]` and `[Insert ...]`;
+- `your-email@example.com` and `youremail@example.com`;
+- `<repository-url>` and `<your-repo-url>`.
+
+Why: a placeholder in code is a bug waiting for the first request, and an unfilled
+template blank in a README ships broken instructions.
 
 ```js
 // Bad
@@ -408,6 +416,23 @@ const apiKey = 'your-api-key-here';
 // Good
 const apiKey = process.env.PAYMENTS_API_KEY;
 ```
+
+```markdown
+<!-- Bad -->
+git clone https://github.com/yourusername/cart.git
+Maintained by [Your Name] (your-email@example.com).
+
+<!-- Good -->
+git clone https://github.com/acme/cart.git
+Maintained by Jane Doe (jane@acme.example).
+```
+
+Not flagged in Markdown: setup steps like `export API_KEY=YOUR_API_KEY`, an example
+address in quotes or after `mailto:` (a code sample the reader fills in), any line
+in a `CONTRIBUTING` Markdown file (where `your-username` means the reader's own fork),
+any Markdown file with `template` in its path (`.github/PULL_REQUEST_TEMPLATE.md`,
+`.github/ISSUE_TEMPLATE/bug.md`, `templates/README.md`), and lines that tell the reader
+to replace the value. In Markdown the message reads "Template blank left in the docs."
 
 ## restating-comment
 

@@ -472,6 +472,59 @@ describe('placeholder-value', () => {
     assertClean('placeholder-value', 'a.jsx', 'placeholder="Paste in your API key here"');
     assertClean('placeholder-value', 'a.py', 'c.text(x, y, "Paste in your API key here", 9, t["muted"])');
   });
+  test('flags template placeholders in Markdown (#187)', () => {
+    assertFlags('placeholder-value', 'README.md', 'git clone https://github.com/yourusername/cart.git');
+    assertFlags('placeholder-value', 'README.md', 'git clone https://github.com/your-username/cart.git');
+    assertFlags('placeholder-value', 'README.md', 'git clone git@github.com:yourusername/cart.git');
+    assertFlags('placeholder-value', 'README.md', 'git clone https://gitlab.com/yourusername/cart.git');
+    assertFlags('placeholder-value', 'README.mdx', 'git clone https://gitlab.com/your-username/cart.git');
+    assertFlags('placeholder-value', 'README.md', 'Maintained by [Your Name] (your-email@example.com).');
+    assertFlags('placeholder-value', 'README.md', 'Contact: [Your Email] at [Your Company]');
+    assertFlags('placeholder-value', 'README.md', '# [Project Name]');
+    assertFlags('placeholder-value', 'README.md', '[Insert screenshot here]');
+    assertFlags('placeholder-value', 'README.md', 'Email youremail@example.com for support.');
+    assertFlags('placeholder-value', 'README.md', 'git clone <repository-url>');
+    assertFlags('placeholder-value', 'README.md', 'git clone <your-repo-url>');
+  });
+  test('leaves CONTRIBUTING, replacement instructions, code placeholders and plain text alone in Markdown (#187)', () => {
+    assertClean('placeholder-value', 'README.md', 'export API_KEY=YOUR_API_KEY');
+    assertClean('placeholder-value', 'README.md', 'API_KEY=your-api-key-here');
+    assertClean('placeholder-value', 'README.md', 'password = "changeme"');
+    assertClean('placeholder-value', 'CONTRIBUTING.md', 'git clone https://github.com/your-username/pastey.git');
+    assertClean('placeholder-value', 'docs/CONTRIBUTING.md', 'Maintained by [Your Name] (your-email@example.com).');
+    assertClean('placeholder-value', '.github/contributing.mdx', 'git clone https://github.com/yourusername/app.git');
+    assertClean('placeholder-value', 'README.md', 'Replace `github.com/yourusername/` with your GitHub name.');
+    assertClean('placeholder-value', 'README.md', 'Replace `[Your Name]` with your name before publishing.');
+    assertClean('placeholder-value', 'README.md', 'Use your own address instead of `your-email@example.com`.');
+    assertClean('placeholder-value', 'README.md', 'Note: `<repository-url>` should be replaced with your fork URL.');
+    assertClean('placeholder-value', 'README.md', 'Press [Insert] to toggle overwrite mode.');
+    assertClean('placeholder-value', 'notes.txt', 'git clone https://github.com/yourusername/cart.git');
+    assertClean('placeholder-value', 'examples/README.md', 'git clone https://github.com/yourusername/cart.git');
+    assertClean('placeholder-value', 'test/README.md', 'Maintained by [Your Name]');
+  });
+  test('leaves email samples in code and template files alone in Markdown (#187)', () => {
+    assertClean('placeholder-value', 'docs/push.md', "  '<mailto:your-email@example.com>',");
+    assertClean('placeholder-value', 'docs/push.md', 'subject: "mailto:your-email@example.com"');
+    assertClean('placeholder-value', 'docs/push.md', "const email = 'your-email@example.com';");
+    assertClean('placeholder-value', '.github/PULL_REQUEST_TEMPLATE.md', '[Insert a short summary here]');
+    assertClean('placeholder-value', '.github/ISSUE_TEMPLATE/bug.md', '**Describe the bug** [Insert description]');
+    assertClean('placeholder-value', 'templates/README.md', '# [Project Name]');
+    assertFlags('placeholder-value', 'README.md', 'Contact: your-email@example.com');
+    assertFlags('placeholder-value', 'README.md', 'Maintained by [Your Name] (your-email@example.com).');
+  });
+  test('leaves Mermaid node labels and reference links alone in Markdown (#187)', () => {
+    assertClean('placeholder-value', 'docs/flow.md', '  F --> G[insert row into the table]');
+    assertClean('placeholder-value', 'docs/flow.md', '  A[Project Name] --> B[Your Name]');
+    assertClean('placeholder-value', 'docs/links.md', 'See [the guide][Insert here].');
+    assertFlags('placeholder-value', 'README.md', '**Author:** [Your Name]');
+    assertFlags('placeholder-value', 'README.md', 'Contact:[Insert contact method]');
+  });
+  test('words the finding for the docs when the file is Markdown (#187)', () => {
+    const markdown = checkFile({ path: 'README.md', lines: [{ number: 1, text: '# [Project Name]' }] }, new Set(['placeholder-value']));
+    assert.equal(markdown[0].message, 'Template blank left in the docs.');
+    const code = checkFile({ path: 'a.js', lines: [{ number: 1, text: "const key = 'YOUR_API_KEY';" }] }, new Set(['placeholder-value']));
+    assert.equal(code[0].message, 'Placeholder value left in real code.');
+  });
 });
 
 describe('emoji-in-code', () => {
