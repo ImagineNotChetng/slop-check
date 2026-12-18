@@ -7,6 +7,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `--path <path>` (repeatable) checks only the files under a folder, a file or a glob, so each
+  package in a monorepo gets its own score. `*` and `**` work as in `ignore`, and a commit
+  message counts only when the commit touched a selected file
+  ([#88](https://github.com/tisankanj/slop-check/issues/88)).
 - `--format gitlab` prints a GitLab Code Quality report (JSON) with one entry per file finding.
   `--format` cannot be combined with `--json` or `--badge`.
 

@@ -26,7 +26,7 @@ Options:
   --max-score <n>          exit 1 if the score is above n
   --fail-on <level>        exit 1 if a finding is at or above high, medium or low
   --ignore <glob>          skip paths matching glob (repeatable)
-  --path <path>            check only this file or folder, or a * pattern (repeatable)
+  --path <path>            check only this file or folder, or a glob (repeatable)
   --list-rules             print every rule with its weight and status
   --explain <rule>         explain a rule with examples
   --no-color               plain output (NO_COLOR is also respected)
@@ -299,6 +299,10 @@ function main() {
     process.stderr.write(
       'slop-check: no base branch found, checking uncommitted changes only. Pass a base, for example: slop-check trunk\n',
     );
+  }
+  // A typo in `--path` would otherwise give a green gate that checked nothing.
+  if ((flags.path || []).length > 0 && result.files === 0) {
+    process.stderr.write('slop-check: --path selected no files to check\n');
   }
   const maxScore = flagMaxScore === null ? config.maxScore : flagMaxScore;
   const failOn = flagFailOn === null ? config.failOn : flagFailOn;

@@ -353,7 +353,7 @@ slop-check [base]          check the current branch against base
   --max-score <n>          exit 1 if the score is above n
   --fail-on <level>        exit 1 if a finding is at or above high, medium or low
   --ignore <glob>          skip paths matching glob (repeatable)
-  --path <path>            check only this file or folder, or a * pattern (repeatable)
+  --path <path>            check only this file or folder, or a glob (repeatable)
   --list-rules             print every rule with its weight and status
   --explain <rule>         explain a rule with examples
   --no-color               plain output (NO_COLOR is also respected)
@@ -363,8 +363,9 @@ slop-check [base]          check the current branch against base
 
 `--path` keeps only the files under the paths you give, in branch, `--staged` and `--all` mode. Paths are read
 from the folder you run the command in, and the report still shows repo-relative names. Repeat it for several
-folders, and use `*` for any part of the path (`--path 'packages/*/src'`). That gives each package in a
-monorepo its own score and its own `--max-score`.
+folders. `*` and `**` work as in `ignore` (`--path 'packages/*/src'`). That gives each package in a
+monorepo its own score and its own `--max-score`. When the paths select no file to check, for example a
+package the branch did not touch, slop-check says so on stderr and exits `0`.
 
 `--fail-on <level>` (or `failOn` in the config) fails the run when any finding
 is at or above `high`, `medium` or `low`, whatever the score. A large pull
