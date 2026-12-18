@@ -22,7 +22,7 @@ Options:
   --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
-  --gitlab                 print a GitLab Code Quality report (JSON)
+  --format gitlab          print a GitLab Code Quality report (JSON)
   --max-score <n>          exit 1 if the score is above n
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
@@ -39,7 +39,7 @@ const OPTIONS = {
   stdin: { type: 'boolean' },
   json: { type: 'boolean' },
   badge: { type: 'boolean' },
-  gitlab: { type: 'boolean' },
+  format: { type: 'string' },
   'max-score': { type: 'string' },
   ignore: { type: 'string', multiple: true },
   'list-rules': { type: 'boolean' },
@@ -221,6 +221,13 @@ function main() {
   } else if (positionals.length > 1) {
     throw new SlopCheckError('give at most one base. Run slop-check --help.');
   }
+  // Only GitLab for now. SARIF (#12) can be added as another --format value.
+  if (flags.format !== undefined && flags.format !== 'gitlab') {
+    throw new SlopCheckError(`unknown --format "${flags.format}". Use --format gitlab.`);
+  }
+  if (flags.format && (flags.json || flags.badge)) {
+    throw new SlopCheckError('use only one of --format, --json and --badge');
+  }
 
   const flagMaxScore = parseMaxScore(flags['max-score']);
   let config;
@@ -263,7 +270,7 @@ function main() {
   const maxScore = flagMaxScore === null ? config.maxScore : flagMaxScore;
   const passed = maxScore === null || result.score <= maxScore;
 
-  if (flags.gitlab) {
+  if (flags.format === 'gitlab') {
     process.stdout.write(formatGitlab(result));
   } else if (flags.json) {
     process.stdout.write(formatJson(result, { maxScore, passed }));

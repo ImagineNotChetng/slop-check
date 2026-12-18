@@ -347,7 +347,7 @@ slop-check [base]          check the current branch against base
   --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
-  --gitlab                 print a GitLab Code Quality report (JSON)
+  --format gitlab          print a GitLab Code Quality report (JSON)
   --max-score <n>          exit 1 if the score is above n
   --ignore <glob>          skip paths matching glob (repeatable)
   --list-rules             print every rule with its weight and status
@@ -366,23 +366,27 @@ and `line` or `commit`.
 
 ## GitLab Code Quality report
 
-`--gitlab` prints a [Code Quality](https://docs.gitlab.com/ee/ci/testing/code_quality.html) report: one
+`--format gitlab` prints a [Code Quality](https://docs.gitlab.com/ee/ci/testing/code_quality.html) report: one
 entry per file finding, with `description`, `check_name` (the rule id), `fingerprint` (a SHA-256 of rule,
-file, line and message, so GitLab keeps the same finding across runs), `severity` (`major` for weight 5 and
-above, `minor` for 2 and above, else `info`) and `location.path` with `location.lines.begin`.
+file, line and message), `severity` (`major` for weight 5 and above, `minor` for 2 and above, else `info`)
+and `location.path` with `location.lines.begin`. The fingerprint includes the line number, so a finding
+that moves to another line gets a new fingerprint.
 
 ```yaml
 slop-check:
   image: node:20
   script:
-    - npx @tisankan/slop-check origin/main --gitlab > gl-code-quality-report.json
+    # GitLab checks out only the pipeline's branch, so fetch the default branch and its history.
+    - git fetch --quiet origin "+refs/heads/$CI_DEFAULT_BRANCH:refs/remotes/origin/$CI_DEFAULT_BRANCH"
+    - git fetch --quiet --unshallow || true
+    - npx @tisankan/slop-check "origin/$CI_DEFAULT_BRANCH" --format gitlab > gl-code-quality-report.json
   artifacts:
     reports:
       codequality: gl-code-quality-report.json
 ```
 
-Commit-level findings have no file and line, so they are not in the report. `--gitlab` and `--json` are
-both plain JSON on stdout; use one of them per run.
+Commit-level findings have no file and line, so they are not in the report. `--format` cannot be combined
+with `--json` or `--badge`; use one of them per run.
 
 ## FAQ
 
