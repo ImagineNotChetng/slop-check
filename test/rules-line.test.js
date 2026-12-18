@@ -53,6 +53,78 @@ describe('placeholder-code', () => {
   });
 });
 
+describe('focused-test', () => {
+  test('flags each focused call once and only in JavaScript and TypeScript tests', () => {
+    for (const callee of ['describe.only', 'it.only', 'test.only', 'context.only', 'suite.only',
+      'test.describe.only', 'fit', 'fdescribe']) {
+      const line = `${callee}('cart', checkCart);`;
+      for (const path of ['test/cart.js', 'cart.spec.ts']) {
+        assert.deepEqual(ruleIds(path, [line], DEFAULT_RULES), ['focused-test']);
+      }
+      assertClean('focused-test', 'src/cart.js', line);
+      assertClean('focused-test', 'test/cart.py', line);
+    }
+    assertFlags('focused-test', 'cart.test.ts', "test . describe . only ('cart', checkCart);");
+    assertFlags('focused-test', 'cart.test.ts', "/* cart */ it.only('cart', checkCart);");
+    assert.deepEqual(ruleIds('cart.test.js', ['/*', "*/ fit('cart', checkCart);"]), ['focused-test']);
+  });
+
+  test('flags focus modifiers such as only.each and concurrent.only', () => {
+    for (const line of [
+      "it.only.each([[1]])('cart %i', checkCart);",
+      "describe.only.each([[1]])('cart %i', checkCart);",
+      "test.only.each([[1]])('cart %i', checkCart);",
+      "test.concurrent.only('cart', checkCart);",
+      "it.concurrent.only.each([[1]])('cart %i', checkCart);",
+      "test.describe.serial.only('cart', checkCart);",
+    ]) {
+      assertFlags('focused-test', 'cart.test.js', line);
+    }
+    assertClean('focused-test', 'cart.test.js', "it.each([[1]])('cart %i', checkCart);");
+  });
+
+  test('leaves a bare fit() under test alone, and keeps Jasmine fit and fdescribe (#185)', () => {
+    for (const line of [
+      'const scale = fit({ width: 10 }, box);',
+      'expect(fit(box)).toEqual(box);',
+      'const result = await fit(box);',
+      'return fit(box).then(done);',
+      'const placed = ready ? fit(a) : fit(b);',
+    ]) {
+      assertClean('focused-test', 'cart.test.js', line);
+    }
+    assertFlags('focused-test', 'cart.test.js', "describe('cart', () => { fit('empties', checkCart); });");
+    assertFlags('focused-test', 'cart.test.js', 'fit(');
+    assertFlags('focused-test', 'cart.test.js', 'fdescribe(`cart`, checkCart);');
+  });
+
+  test('ignores text in JavaScript strings continued onto the next line', () => {
+    const lines = ['const message = "see \\', 'it.only() in Mocha";'];
+    assert.deepEqual(ruleIds('cart.test.js', lines), []);
+  });
+
+  test('ignores skipped tests, other methods, strings and comments', () => {
+    for (const line of [
+      "xit('cart', checkCart);",
+      "it.skip('cart', checkCart);",
+      "it.todo('cart');",
+      'fit() {',
+      'class Model { fit(x = initial()) { return x; } }',
+      'model.fit(x);',
+      'model . fit(x);',
+      'model?.fit(x);',
+      'model.test.describe.only(x);',
+      'const message = "use it.only() like Mocha";',
+      'const pattern = /test.only(x)/;',
+      '// describe.only(x);',
+      'cart();/* fit(x); */ release();',
+      'cart();// fdescribe(x);',
+    ]) {
+      assertClean('focused-test', 'cart.test.js', line);
+    }
+  });
+});
+
 describe('debug-leftover', () => {
   test('recognizes Ruby debug calls in task, dependency and Rack files', () => {
     for (const path of ['tasks/build.rake', 'pkg/Rakefile', 'Gemfile', 'pkg.gemspec', 'config.ru']) {
@@ -184,6 +256,44 @@ describe('type-escape', () => {
     assertClean('type-escape', 'a.ts', "const label = 'pick: any';");
     assertClean('type-escape', 'a.tsx', 'const t = y as unknown as T;');
     assertClean('type-escape', 'test/hooks.ts', 'parent.extend((options: any) => {');
+  });
+});
+
+describe('lint-escape', () => {
+  test('flags bare lint suppressions (#189)', () => {
+    assertFlags('lint-escape', 'a.js', '// eslint-disable-next-line');
+    assertFlags('lint-escape', 'a.ts', '// eslint-disable-line');
+    assertFlags('lint-escape', 'a.js', '/* eslint-disable */');
+    assertFlags('lint-escape', 'a.tsx', '// eslint-disable-next-line -- legacy');
+    assertFlags('lint-escape', 'a.py', 'from cart import *  # noqa');
+    assertFlags('lint-escape', 'a.py', 'import os  # NOQA');
+    assertFlags('lint-escape', 'a.py', '# pylint: disable=all');
+    assertFlags('lint-escape', 'a.go', 'x := run() //nolint');
+    assertFlags('lint-escape', 'a.go', 'x := run() // nolint // legacy');
+    assertFlags('lint-escape', 'a.go', 'x := run() //nolint:all');
+    assertFlags('lint-escape', 'A.java', '@SuppressWarnings("all")');
+    assertFlags('lint-escape', 'A.java', '@SuppressWarnings({"all"})');
+    assertFlags('lint-escape', 'A.kt', '@SuppressWarnings("ALL")');
+    assertFlags('lint-escape', 'A.cs', '#pragma warning disable');
+    assertFlags('lint-escape', 'A.cs', '  #pragma warning disable // temporary');
+  });
+  test('leaves named suppressions, other languages and tests alone (#189)', () => {
+    assertClean('lint-escape', 'a.js', '// eslint-disable-next-line no-console');
+    assertClean('lint-escape', 'a.ts', '// eslint-disable-line @typescript-eslint/no-explicit-any');
+    assertClean('lint-escape', 'a.js', '/* eslint-disable no-undef */');
+    assertClean('lint-escape', 'a.js', '/* eslint-enable */');
+    assertClean('lint-escape', 'a.py', 'from cart import *  # noqa: F403');
+    assertClean('lint-escape', 'a.py', 'x = 1  # noqa: E501');
+    assertClean('lint-escape', 'a.py', '# pylint: disable=too-many-arguments');
+    assertClean('lint-escape', 'a.go', 'x := run() //nolint:errcheck');
+    assertClean('lint-escape', 'A.java', '@SuppressWarnings("unchecked")');
+    assertClean('lint-escape', 'A.java', '// @SuppressWarnings("all")');
+    assertClean('lint-escape', 'A.cs', '#pragma warning disable CS0168');
+    assertClean('lint-escape', 'A.cs', '#pragma warning restore');
+    assertClean('lint-escape', 'A.cs', '// #pragma warning disable');
+    assertClean('lint-escape', 'test/a.js', '// eslint-disable-next-line');
+    assertClean('lint-escape', 'test/a.py', 'from cart import *  # noqa');
+    assertClean('lint-escape', 'a.rb', '# noqa');
   });
 });
 
@@ -375,6 +485,73 @@ describe('every line', () => {
   });
   test('skips lines marked slop-check-ignore', () => {
     assert.deepEqual(ruleIds('a.js', ['debugger; // slop-check-ignore']), []);
+    assert.deepEqual(ruleIds('a.js', ['debugger; // slop-check-ignore: test fixture']), []);
+  });
+  test('skips comma- or space-separated rule ids after slop-check-ignore', () => {
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore debug-leftover empty-catch']),
+      [],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore debug-leftover, empty-catch']),
+      [],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore debug-leftover empty-catch, restating-comment']),
+      [],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore debug-leftover,']),
+      ['empty-catch'],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore debug-leftover, empty-catch,']),
+      [],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore empty-catch fixture data']),
+      ['debug-leftover'],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore empty-catch because of a fixture']),
+      ['debug-leftover'],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore empty-catch unknown-rule debug-leftover']),
+      ['debug-leftover'],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore empty-catch, typo-rule, debug-leftover']),
+      [],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore empty-catch, the debug-leftover is fine']),
+      ['debug-leftover'],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore empty-catch, typo-rule debug-leftover']),
+      ['debug-leftover'],
+    );
+    assert.deepEqual(
+      ruleIds('a.js', ['try { console.debug(1); } catch (e) {} // slop-check-ignore empty-catch,typo,debug-leftover']),
+      [],
+    );
+    assert.deepEqual(
+      ruleIds('a.md', [`supercharge ${EM_DASH} text <!-- slop-check-ignore buzzword em-dash -->`]),
+      [],
+    );
+    assert.deepEqual(
+      ruleIds('a.md', [`supercharge ${EM_DASH} text <!-- slop-check-ignore buzzword em-dash-->`]),
+      [],
+    );
+    assert.deepEqual(
+      ruleIds('a.md', [`supercharge ${EM_DASH} text <!-- slop-check-ignore buzzword-->`]),
+      ['em-dash'],
+    );
+    assert.deepEqual(
+      ruleIds('a.md', [`supercharge ${EM_DASH} text <!-- slop-check-ignore-->`]),
+      [],
+    );
   });
   test('skips a whole file marked slop-check-ignore-file (#49)', () => {
     assert.deepEqual(ruleIds('a.js', ['debugger;', '// slop-check-ignore-file', 'const k = "YOUR_API_KEY";']), []);
