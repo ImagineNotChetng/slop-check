@@ -60,6 +60,12 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
+- `npm run calibrate` now caches cloned repositories in
+  `node_modules/.cache/slop-check-calibrate/` instead of `.calibrate-cache/`, so `node --test`
+  does not pick up test files inside the cloned repositories on Node 20. An existing
+  `.calibrate-cache/` folder can be deleted
+  ([#227](https://github.com/tisankanj/slop-check/issues/227)).
+
 - An unknown rule id in a comma-separated `slop-check-ignore` list, such as a typo, no longer
   ends the list, so the known ids after it are still skipped. A space after that unknown word
   does end the list, so a note such as `empty-catch, the debug-leftover is fine` does not skip
