@@ -978,3 +978,13 @@ test('fail-on passes when no finding reaches the level, and an unknown level fai
   const result = await quietly(() => runAction({ env: bad.env, fetchFn: fakeFetch([]).fetchFn, cwd: bad.repo }));
   assert.deepEqual(result, { score: null, failed: true, exitCode: 2 });
 });
+
+test('an untracked file a workflow step wrote is not scored as part of the pull request (#11)', async (t) => {
+  const { repo, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
+  writeFileSync(join(repo, 'build-output.js'), 'debugger;\n');
+  const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+  assert.deepEqual(result, { score: 25, failed: false });
+  const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+  assert.doesNotMatch(summary, /build-output\.js/);
+  assert.equal(readFileSync(env.GITHUB_OUTPUT, 'utf8'), 'score=25\nfindings=1\nlabel=Needs a once-over\n');
+});

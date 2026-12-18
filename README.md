@@ -65,7 +65,7 @@ npx @tisankan/slop-check
 ```
 
 It compares your branch with `main` (or `master`, or `origin/HEAD`) and includes
-uncommitted changes to tracked files. New files count once you `git add` them.
+uncommitted changes, and new files that git does not ignore, even before you `git add` them.
 If it finds none of these bases, it says so on stderr and checks only uncommitted
 changes. Pass the base to check the branch: `slop-check trunk`.
 Needs Node.js 20 or newer. To install it once: `npm i -g @tisankan/slop-check`,
@@ -360,6 +360,11 @@ slop-check [base]          check the current branch against base
   -h, --help               show help
   -v, --version            show the version
 ```
+
+In branch mode slop-check also reads the files git does not track yet (an assistant just wrote them), so an
+untracked file is checked as if every line were new. Files in `.gitignore` and your `ignore` patterns stay
+out, and `--staged` still checks staged changes only. The GitHub Action does not read untracked files, because
+in a workflow they come from earlier steps, not from the pull request.
 
 `--path` keeps only the files under the paths you give, in branch, `--staged` and `--all` mode. Paths are read
 from the folder you run the command in, and the report still shows repo-relative names. Repeat it for several

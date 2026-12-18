@@ -522,6 +522,41 @@ test('stdin mode checks a diff without a git repo and does not read files from d
   assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['empty-catch', 'app.go', 2]]);
 });
 
+test('stdin --path resolves against the repository root from a subfolder', (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api/src'), { recursive: true });
+  const diffText = [
+    'diff --git a/packages/api/src/a.js b/packages/api/src/a.js',
+    '--- a/packages/api/src/a.js',
+    '+++ b/packages/api/src/a.js',
+    '@@ -0,0 +1 @@',
+    '+debugger;',
+    '',
+  ].join('\n');
+
+  const result = runCheck({ cwd: join(repo, 'packages/api'), mode: 'stdin', diffText, paths: ['src/a.js'] });
+  assert.equal(result.files, 1);
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['debug-leftover', 'packages/api/src/a.js', 1]]);
+});
+
+test('stdin --path matches an absolute diff filename', (t) => {
+  const dir = makeTempDir(t, 'slop-check-stdin-abs-');
+  const file = join(dir, 'src/a.js');
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(file, 'debugger;\n');
+  const diffText = [
+    '--- /dev/null',
+    `+++ ${file}`,
+    '@@ -0,0 +1 @@',
+    '+debugger;',
+    '',
+  ].join('\n');
+
+  const result = runCheck({ cwd: dir, mode: 'stdin', diffText, paths: [file] });
+  assert.equal(result.files, 1);
+  assert.deepEqual(result.findings.map((f) => [f.rule, f.file, f.line]), [['debug-leftover', file, 1]]);
+});
+
 test('stdin mode ignores the file on disk when it decides what a comment line sits in (#193)', (t) => {
   const dir = makeTempDir(t, 'slop-check-stdin-source-');
   // On disk, line 2 is inside a template literal, so branch mode would not call it a comment.
@@ -633,4 +668,60 @@ test('commit-msg mode detects non-# auto comment prefix without scissors', (t) =
   const result = runCheck({ cwd: dir, mode: 'commit-msg', commitMsg: msgPath });
   assert.equal(result.addedLines, 2);
   assert.deepEqual(result.findings.map((f) => f.rule), ['buzzword']);
+});
+
+// An AI assistant writes a file and runs the check before `git add`, so branch mode has to
+// see it. A file git ignores stays out, and --staged stays staged-only (#11).
+function makeUntrackedRepo(t, ignoreLine) {
+  const dir = makeTempDir(t, 'slop-check-untracked-');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.name', 'Test');
+  git(dir, 'config', 'user.email', 'test@example.com');
+  git(dir, 'config', 'commit.gpgsign', 'false');
+  writeFileSync(join(dir, 'clean.js'), 'const a = 1;\n');
+  if (ignoreLine) {
+    writeFileSync(join(dir, '.gitignore'), `${ignoreLine}\n`);
+  }
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'chore: start');
+  writeFileSync(join(dir, 'untracked.js'), 'function f() {\n  debugger;\n}\n');
+  return dir;
+}
+
+test('branch mode checks untracked files', (t) => {
+  const dir = makeUntrackedRepo(t);
+  const result = runCheck({ cwd: dir, mode: 'branch', untracked: true });
+  assert.deepEqual([...new Set(result.findings.map((finding) => finding.file))], ['untracked.js']);
+  assert.deepEqual(ruleIds(result), ['debug-leftover']);
+});
+
+test('the Action does not check untracked files a workflow step made', (t) => {
+  const dir = makeUntrackedRepo(t);
+  const head = git(dir, 'rev-parse', 'HEAD').trim();
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch', baseSha: head })), []);
+});
+
+test('branch mode skips untracked files that git ignores', (t) => {
+  const dir = makeUntrackedRepo(t, 'untracked.js');
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'branch', untracked: true })), []);
+});
+
+test('staged mode still checks staged changes only', (t) => {
+  const dir = makeUntrackedRepo(t);
+  assert.deepEqual(ruleIds(runCheck({ cwd: dir, mode: 'staged', untracked: true })), []);
+});
+
+test('--path from a working folder reached through a symlink still selects its files', { skip: process.platform === 'win32' }, (t) => {
+  const repo = makeRepo(t);
+  mkdirSync(join(repo, 'packages/api'), { recursive: true });
+  mkdirSync(join(repo, 'packages/web'), { recursive: true });
+  writeFileSync(join(repo, 'packages/api/a.js'), 'debugger;\n');
+  writeFileSync(join(repo, 'packages/web/b.js'), 'debugger;\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'chore: two packages');
+  const link = join(makeTempDir(t, 'slop-check-link-'), 'checkout');
+  symlinkSync(repo, link);
+
+  const result = runCheck({ cwd: join(link, 'packages/api'), mode: 'all', paths: ['.'] });
+  assert.deepEqual([...new Set(result.findings.map((f) => f.file))], ['packages/api/a.js']);
 });

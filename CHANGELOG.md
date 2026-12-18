@@ -7,6 +7,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- Branch mode in the CLI also checks untracked files that git does not ignore, so a file an
+  assistant just wrote is scored before `git add`. The GitHub Action does not, since there an
+  untracked file comes from an earlier workflow step
+  ([#11](https://github.com/tisankanj/slop-check/issues/11)).
 - `--path <path>` (repeatable) checks only the files under a folder, a file or a glob, so each
   package in a monorepo gets its own score. `*` and `**` work as in `ignore`, and a commit
   message counts only when the commit touched a selected file
