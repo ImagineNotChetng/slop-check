@@ -7,6 +7,13 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- `slop-check-ignore-file` anywhere in a file skips the whole file, and
+  `slop-check-ignore-start` / `slop-check-ignore-end` skip the lines between them,
+  in branch, `--staged` and `--all` mode. Like `slop-check-ignore`, both markers take rule ids
+  (`slop-check-ignore-file empty-catch, debug-leftover`) to skip only those rules. A marker must
+  start a line or follow a comment opener, so prose that only names it does nothing. When every
+  file is skipped, the text report says so instead of only "Nothing to check"
+  ([#49](https://github.com/tisankanj/slop-check/issues/49)).
 - Branch mode in the CLI also checks untracked files that git does not ignore, so a file an
   assistant just wrote is scored before `git add`. The GitHub Action does not, since there an
   untracked file comes from an earlier workflow step

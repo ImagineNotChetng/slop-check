@@ -46,6 +46,13 @@ test('text report says when there is nothing to check', () => {
   assert.match(text, /--all/);
 });
 
+test('text report says when files were skipped by slop-check-ignore-file (#49)', () => {
+  const skipped = { ...RESULT, base: null, files: 0, ignoredFiles: 1, addedLines: 0, findings: [], score: 0, label: 'Hand-written' };
+  assert.match(formatText(skipped, { color: false }), /Nothing to check\. Use --all to check every tracked file\.\n1 file skipped by slop-check-ignore-file\.\n/);
+  assert.match(formatText({ ...skipped, ignoredFiles: 3 }, { color: false, allHint: false }), /Nothing to check\.\n3 files skipped by slop-check-ignore-file\.\n/);
+  assert.ok(!formatText({ ...skipped, ignoredFiles: 0 }, { color: false }).includes('skipped'));
+});
+
 test('json report has the documented keys', () => {
   const parsed = JSON.parse(formatJson(RESULT));
   assert.deepEqual(Object.keys(parsed), ['score', 'label', 'maxScore', 'failOn', 'passed', 'base', 'mode', 'files', 'addedLines', 'findings']);

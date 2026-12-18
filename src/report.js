@@ -70,7 +70,11 @@ export function formatText(result, options) {
   if (result.addedLines === 0 && result.findings.length === 0) {
     // The Action, --stdin and --commit-msg have no --all mode to suggest (#91, #193, #45).
     const showAllHint = options.allHint !== false && result.mode !== 'stdin' && result.mode !== 'commit-msg';
-    out.push(showAllHint ? 'Nothing to check. Use --all to check every tracked file.' : 'Nothing to check.', '');
+    out.push(showAllHint ? 'Nothing to check. Use --all to check every tracked file.' : 'Nothing to check.');
+    if (result.ignoredFiles > 0) {
+      out.push(`${result.ignoredFiles} ${result.ignoredFiles === 1 ? 'file' : 'files'} skipped by slop-check-ignore-file.`);
+    }
+    out.push('');
     return out.join('\n');
   }
 
