@@ -951,3 +951,23 @@ describe('Zig, Solidity, PowerShell and Julia comments (#195)', () => {
     assert.deepEqual(diffFindings.map((f) => [f.rule, f.line]), [['placeholder-code', 2], ['placeholder-value', 4]]);
   });
 });
+
+describe('Kotlin raw strings (#188)', () => {
+  test('does not read a TODO() line inside a multi-line string as a stub', () => {
+    assert.deepEqual(ruleIds('Cart.kt', lines('val help = """', 'TODO()', '""".trimIndent()')), []);
+    assert.deepEqual(ruleIds('Cart.kt', lines('val help = """', 'TODO(\"x\")', '"""', 'val y = TODO()')).length, 1);
+    assert.deepEqual(ruleIds('Cart.kt', lines('val a = """one"""', 'val b = TODO()')), ['placeholder-code']);
+  });
+  test('uses the lines around a change to know it sits inside a string', () => {
+    const findings = checkFile({
+      path: 'Cart.kt',
+      sourceLines: [
+        { number: 1, text: 'val help = """' },
+        { number: 2, text: 'TODO()' },
+        { number: 3, text: '""".trimIndent()' },
+      ],
+      lines: [{ number: 2, text: 'TODO()' }],
+    }, DEFAULT_RULES);
+    assert.deepEqual(findings, []);
+  });
+});

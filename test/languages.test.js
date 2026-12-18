@@ -56,6 +56,18 @@ test('isTestFile knows the pytest, Cypress and manual-mock layouts', () => {
   }
 });
 
+test('isTestFile knows Kotlin and C# test names and source sets (#188)', () => {
+  for (const path of ['src/CartTest.kt', 'src/CartTests.cs', 'Cart.Tests.cs', 'Cart.Tests/Support/Fake.cs',
+    'Cart.UnitTests/Fake.cs', 'Cart.IntegrationTests/Fake.cs', 'cart.tests/Fake.cs',
+    'src/androidTest/kotlin/Fake.kt', 'src/commonTest/kotlin/Fake.kt', 'src/jvmTest/kotlin/Fake.kt']) {
+    assert.equal(isTestFile(path), true, path);
+  }
+  for (const path of ['src/Contest.cs', 'src/Latest.kt', 'src/Test.cs', 'src/Cart.cs', 'src/latest/Cart.kt',
+    'src/Cart.Testing/Mock.cs', 'src/Cart.Contest/Mock.cs']) {
+    assert.equal(isTestFile(path), false, path);
+  }
+});
+
 test('isTestFile knows Rust unit test module files (#148)', () => {
   for (const path of ['src/parser/tests.rs', 'src/test.rs']) {
     assert.equal(isTestFile(path), true, path);

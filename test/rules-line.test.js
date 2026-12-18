@@ -72,6 +72,15 @@ describe('placeholder-code', () => {
     assertClean('placeholder-code', 'src/Cart.js', 'TODO()');
     assertClean('placeholder-code', 'test/CartTests.cs', 'throw new NotImplementedException();');
     assertClean('placeholder-code', 'test/CartTest.kt', 'override fun load(): Cart = TODO()');
+    assertClean('placeholder-code', 'src/CartTest.kt', 'override fun load(): Cart = TODO()');
+    assertClean('placeholder-code', 'src/CartTests.cs', 'throw new NotImplementedException();');
+    assertClean('placeholder-code', 'Cart.Tests/Fake.cs', 'throw new NotImplementedException();');
+    assertClean('placeholder-code', 'src/commonTest/kotlin/Fake.kt', 'override fun load(): Cart = TODO()');
+  });
+  test('leaves Kotlin declarations and annotations named TODO alone (#188)', () => {
+    assertClean('placeholder-code', 'src/Marker.kt', 'class TODO(val x: Int)');
+    assertClean('placeholder-code', 'src/Marker.kt', 'annotation class TODO(val reason: String)');
+    assertClean('placeholder-code', 'src/Marker.kt', '@TODO("x") class Z');
   });
 });
 

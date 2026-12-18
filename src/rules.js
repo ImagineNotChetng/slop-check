@@ -106,9 +106,13 @@ const PLACEHOLDER_CODE = [
   /\bimplementation goes here\b/i,
 ];
 
+// Kotlin's TODO("...") call. A declaration (fun TODO, class TODO), an annotation (@TODO) and a
+// member access (helper.TODO()) are not calls to it.
+const KOTLIN_TODO_CALL = /(?<!\b(?:fun|class|object|interface|typealias)\s+)(?<![\w$.@])\bTODO\s*\(/;
+
 const PLACEHOLDER_STUB_BY_EXTENSION = {
-  kt: /(?<!\bfun\s+)(?<![\w$.])\bTODO\s*\(/,
-  kts: /(?<!\bfun\s+)(?<![\w$.])\bTODO\s*\(/,
+  kt: KOTLIN_TODO_CALL,
+  kts: KOTLIN_TODO_CALL,
   cs: /\bthrow\s+new\s+(?:(?:global::)?System\.)?NotImplementedException\s*\(/,
 };
 
@@ -751,7 +755,8 @@ function isRestatingComment(ctx) {
 
 function isPlaceholderStub(ctx) {
   // Test fakes often stub uncalled interface methods with NotImplementedException or TODO().
-  if (ctx.isCommentLine || ctx.file.isTest) {
+  // A line inside a multi-line string is text, not code.
+  if (ctx.isCommentLine || ctx.startsInString || ctx.file.isTest) {
     return false;
   }
   const pattern = PLACEHOLDER_STUB_BY_EXTENSION[ctx.file.extension];
