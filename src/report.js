@@ -151,6 +151,11 @@ export function formatGitlab(result) {
 const SARIF_SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json';
 const REPO_URL = 'https://github.com/tisankanj/slop-check';
 
+// A SARIF `uri` is a URI reference, so a space or `#` in a file name is encoded. The slashes stay.
+function sarifUri(path) {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
 function sarifLevel(weight) {
   if ((weight ?? 0) >= 5) {
     return 'error';
@@ -179,7 +184,7 @@ export function formatSarif(result, options = {}) {
     locations: [
       {
         physicalLocation: {
-          artifactLocation: { uri: finding.file },
+          artifactLocation: { uri: sarifUri(finding.file) },
           region: { startLine: finding.line ?? 1 },
         },
       },

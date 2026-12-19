@@ -12,6 +12,9 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
   JavaScript or TypeScript and a `<style>` block as CSS, SCSS or Less. Text on the page is not
   read as code; only its `<!-- -->` comments are
   ([#48](https://github.com/tisankanj/slop-check/issues/48)).
+- `--format sarif` prints a SARIF 2.1.0 log for GitHub code scanning: one result per file finding,
+  at level `error`, `warning` or `note` by weight, with each rule linked to its docs. The README
+  shows a workflow that uploads it ([#12](https://github.com/tisankanj/slop-check/issues/12)).
 - `placeholder-value` flags unfilled template blanks in Markdown (`.md`, `.mdx`),
   covering template GitHub/GitLab clone URLs, bracketed author or project blanks,
   example contact addresses and repository URL tags, while leaving `CONTRIBUTING`

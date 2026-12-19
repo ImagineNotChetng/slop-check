@@ -40,14 +40,19 @@ test('formatSarif builds valid SARIF 2.1.0 with severity mapping and skips commi
   );
 });
 
-test('CLI --sarif and --format sarif print valid SARIF 2.1.0', (t) => {
+test('CLI --format sarif prints valid SARIF 2.1.0', (t) => {
   const dir = makeDirtyBranch(t);
-  for (const args of [['--all', '--sarif'], ['--all', '--format', 'sarif']]) {
-    const res = spawnSync(process.execPath, [BIN, ...args], { cwd: dir, encoding: 'utf8' });
-    assert.equal(res.status, 0);
-    const parsed = JSON.parse(res.stdout);
-    assert.equal(parsed.version, '2.1.0');
-    assert.equal(parsed.runs[0].tool.driver.name, 'slop-check');
-    assert.ok(parsed.runs[0].results.length > 0);
-  }
+  const res = spawnSync(process.execPath, [BIN, '--all', '--format', 'sarif'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(res.status, 0);
+  const parsed = JSON.parse(res.stdout);
+  assert.equal(parsed.version, '2.1.0');
+  assert.equal(parsed.runs[0].tool.driver.name, 'slop-check');
+  assert.ok(parsed.runs[0].results.length > 0);
+});
+
+test('formatSarif encodes the file path in the uri', () => {
+  const sarif = JSON.parse(formatSarif({
+    findings: [{ file: 'src/my file#2.js', line: 3, rule: 'empty-catch', weight: 5, message: 'Empty catch block' }],
+  }));
+  assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, 'src/my%20file%232.js');
 });

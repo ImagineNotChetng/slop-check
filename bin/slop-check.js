@@ -21,7 +21,6 @@ Options:
   --all                    check every tracked file
   --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
-  --sarif                  print a SARIF 2.1.0 report for GitHub code scanning
   --badge                  print a README badge for this score
   --format <name>          print a report in gitlab or sarif format
   --max-score <n>          exit 1 if the score is above n
@@ -41,7 +40,6 @@ const OPTIONS = {
   all: { type: 'boolean' },
   stdin: { type: 'boolean' },
   json: { type: 'boolean' },
-  sarif: { type: 'boolean' },
   badge: { type: 'boolean' },
   format: { type: 'string' },
   'max-score': { type: 'string' },
@@ -258,10 +256,8 @@ function main() {
   if (flags.format !== undefined && flags.format !== 'gitlab' && flags.format !== 'sarif') {
     throw new SlopCheckError(`unknown --format "${flags.format}". Use --format gitlab or --format sarif.`);
   }
-  const outputFlagCount = [Boolean(flags.format), Boolean(flags.json), Boolean(flags.sarif), Boolean(flags.badge)]
-    .filter(Boolean).length;
-  if (outputFlagCount > 1) {
-    throw new SlopCheckError('use only one of --format, --json, --sarif and --badge');
+  if (flags.format && (flags.json || flags.badge)) {
+    throw new SlopCheckError('use only one of --format, --json and --badge');
   }
 
   const flagMaxScore = parseMaxScore(flags['max-score']);
@@ -319,7 +315,7 @@ function main() {
 
   if (flags.format === 'gitlab') {
     process.stdout.write(formatGitlab(result));
-  } else if (flags.sarif || flags.format === 'sarif') {
+  } else if (flags.format === 'sarif') {
     process.stdout.write(formatSarif(result, { version: readVersion() }));
   } else if (flags.json) {
     process.stdout.write(formatJson(result, { maxScore, failOn, passed }));
