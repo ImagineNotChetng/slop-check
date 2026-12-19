@@ -450,7 +450,7 @@ slop-check [base]          check the current branch against base
   --stdin                  read a unified diff from standard input
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
-  --format gitlab          print a GitLab Code Quality report (JSON)
+  --format <name>          print a report in gitlab or sarif format
   --max-score <n>          exit 1 if the score is above n
   --fail-on <level>        exit 1 if a finding is at or above high, medium or low
   --ignore <glob>          skip paths matching glob (repeatable)
@@ -509,6 +509,41 @@ slop-check:
 
 Commit-level findings have no file and line, so they are not in the report. `--format` cannot be combined
 with `--json` or `--badge`; use one of them per run.
+
+## GitHub code scanning (SARIF)
+
+`--format sarif` prints a [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) log
+that GitHub code scanning reads: one result per file finding, with the rule id, the message, the file and the
+line. The level is `error` for weight 5 and above, `warning` for 3 and above, else `note`, the same split as
+`high`, `medium` and `low`. Each rule links to its section in [docs/rules.md](docs/rules.md).
+
+Code scanning compares a pull request's alerts with the base branch's, so check every file with `--all`, on
+pull requests and on pushes to the default branch:
+
+```yaml
+name: slop-check
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  slop-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npx @tisankan/slop-check --all --format sarif > slop-check.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: slop-check.sarif
+```
+
+With no base and no `--all`, slop-check finds no base branch in the one-commit checkout and the report comes
+out empty. Commit-level findings have no file and line, so they are not in the report.
 
 ## FAQ
 
