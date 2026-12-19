@@ -19,7 +19,7 @@ const RUBY_HEREDOC = /^<<([-~]?)(?:'(\w+)'|"(\w+)"|([A-Za-z_]\w*))/;
 const SHELL_HEREDOC = /^<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\?([A-Za-z_]\w*))/;
 // Kotlin has raw strings between triple quotes, which run over many lines.
 const KOTLIN_EXTENSIONS = new Set(['kt', 'kts']);
-const BACKTICK_EXTENSIONS = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go']);
+const BACKTICK_EXTENSIONS = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go', 'vue', 'svelte']);
 
 export function getBlockCommentSyntax(extension) {
   if (POWERSHELL_EXTENSIONS.has(extension)) {
@@ -72,6 +72,10 @@ const REGEX_PREFIX_KEYWORDS = new Set([
 
 function cleanBlockComment(text) {
   return text.replace(/^\/\*+/, '').replace(/^\*+/, '').replace(/\*\/\s*$/, '').trim();
+}
+
+function cleanHtmlComment(text) {
+  return text.replace(/^<!--/, '').replace(/-->\s*$/, '').trim();
 }
 
 function isRegexStart(text, index) {
@@ -757,13 +761,34 @@ export function readHashBlockLine(text, extension, state) {
 export function getComment(text, style, extension = '', state = null) {
   const trimmed = text.trimStart();
 
-  if (style === 'slash' && !state?.quote) {
+  if ((style === 'html' || style === 'sfc') && !state?.quote) {
+    const htmlStart = trimmed.indexOf('<!--');
+    if (htmlStart !== -1 && (htmlStart === 0 || /\s/.test(trimmed[htmlStart - 1]))) {
+      const htmlEnd = trimmed.indexOf('-->', htmlStart + 4);
+      const slice = htmlEnd === -1 ? trimmed.slice(htmlStart) : trimmed.slice(htmlStart, htmlEnd + 3);
+      return cleanHtmlComment(slice);
+    }
+    if (style === 'html') {
+      return null;
+    }
+  }
+
+  if ((style === 'slash' || style === 'css' || style === 'sfc') && !state?.quote) {
     const endTrimmed = trimmed.trimEnd();
     if (endTrimmed.startsWith('{/*') && endTrimmed.endsWith('*/}')) {
       return cleanBlockComment(endTrimmed.slice(1, -1).trim());
     }
     if (trimmed.startsWith('/*') || BLOCK_LINE_STAR.test(trimmed)) {
       return cleanBlockComment(trimmed);
+    }
+    if (style === 'css') {
+      const blockStart = trimmed.indexOf('/*');
+      if (blockStart !== -1 && /\s/.test(trimmed[blockStart - 1])) {
+        const blockEnd = trimmed.indexOf('*/', blockStart + 2);
+        const slice = blockEnd === -1 ? trimmed.slice(blockStart) : trimmed.slice(blockStart, blockEnd + 2);
+        return cleanBlockComment(slice);
+      }
+      return null;
     }
   }
   if (style === 'hash' && !state?.quote && !state?.blockDepth && trimmed.startsWith('#!')) {
@@ -773,7 +798,10 @@ export function getComment(text, style, extension = '', state = null) {
     return scanHashLine(trimmed, extension, state).comment;
   }
 
-  const marker = MARKERS[style];
+  const marker = MARKERS[style === 'sfc' ? 'slash' : style];
+  if (!marker) {
+    return null;
+  }
   const index = findInlineMarker(trimmed, marker, extension, state);
   if (index === -1) {
     return null;

@@ -230,6 +230,7 @@ function readComments(lines, style, extension = '') {
   const tracksStrings = tracksMultilineStrings(extension);
   let stringState = null;
   let inBlock = false;
+  let inHtmlBlock = false;
   let inPod = false;
   let inEnd = false;
   let previousNumber = null;
@@ -238,6 +239,7 @@ function readComments(lines, style, extension = '') {
     const contiguous = previousNumber !== null && line.number === previousNumber + 1;
     if (!contiguous) {
       inBlock = false;
+      inHtmlBlock = false;
       inPod = false;
       stringState = tracksStrings ? { quote: null, interpolation: [], inBlock: false, heredocs: [], blockDepth: 0 } : null;
     }
@@ -302,22 +304,43 @@ function readComments(lines, style, extension = '') {
       inBlock = !trimmed.includes('*/');
       continue;
     }
-    if (!inString && style === 'slash' && trimmed.startsWith('/*')) {
+    if (inHtmlBlock) {
+      result.push({
+        comment: line.text.replace(/-->\s*$/, '').trim(),
+        isCommentLine: true,
+        isDoc: false,
+      });
+      inHtmlBlock = !trimmed.includes('-->');
+      continue;
+    }
+    if (!inString && (style === 'slash' || style === 'css' || style === 'sfc') && trimmed.startsWith('/*')) {
       inBlock = !trimmed.slice(2).includes('*/');
+    }
+    if (!inString && (style === 'html' || style === 'sfc') && trimmed.startsWith('<!--')) {
+      inHtmlBlock = !trimmed.slice(4).includes('-->');
     }
 
     // Outside a tracked block, a `*` line right below plain code continues that code
     // (`price` then `* quantity`), since a comment block would have opened above it (#34).
     // With no code line above, it may sit inside a block the change did not touch.
-    const starIsCode = style === 'slash' && afterCode && trimmed.startsWith('*') && !trimmed.startsWith('*/');
+    const starStyle = style === 'slash' || style === 'css' || style === 'sfc';
+    const starIsCode = starStyle && afterCode && trimmed.startsWith('*') && !trimmed.startsWith('*/');
     const comment = commentOf(starIsCode ? line.text.replace(LEADING_STAR, '$1 ') : line.text, style, extension, stringState);
     if (stringState?.inBlock) {
       inBlock = true;
       stringState.inBlock = false;
     }
-    const markers = { slash: ['//', '/*'], hash: ['#'], dash: ['--'], text: [] }[style];
+    const markers = {
+      slash: ['//', '/*'],
+      css: ['/*'],
+      html: ['<!--'],
+      sfc: ['//', '/*', '<!--'],
+      hash: ['#'],
+      dash: ['--'],
+      text: [],
+    }[style];
     const startsWithMarker = !inString && (markers.some((marker) => trimmed.startsWith(marker))
-      || (style === 'slash' && !starIsCode && BLOCK_LINE_STAR.test(trimmed)));
+      || (starStyle && !starIsCode && BLOCK_LINE_STAR.test(trimmed)));
     result.push({ comment, isCommentLine: comment !== null && startsWithMarker, isDoc: false, startsInString: inString });
   }
   return result;
