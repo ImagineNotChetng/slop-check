@@ -205,6 +205,20 @@ invalid inputs, Git errors, or a broken `.slopcheckrc.json`.
 
 Every rule, with bad and good examples: [docs/rules.md](docs/rules.md).
 
+### Upload SARIF to GitHub code scanning
+
+Pass `--sarif` (or `--format sarif`) and upload the file with `github/codeql-action/upload-sarif`:
+
+```yaml
+- name: Run slop-check
+  run: npx @tisankan/slop-check --sarif > slop-check.sarif
+
+- name: Upload SARIF
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: slop-check.sarif
+```
+
 ## Supported languages
 
 slop-check checks these languages and file types:
