@@ -131,6 +131,9 @@ test('does not read text on an HTML, Vue or Svelte page as code (#48)', () => {
   ]) {
     assert.deepEqual(checkFile(makeFile(path, lines.join('\n')), ALL_ENABLED), [], path);
   }
+  // HTML also ends a comment at `--!>`, so the page text below it is not read as a comment.
+  const bangEnd = checkFile(makeFile('a.html', ['<!--', '  TODO: implement', '--!>', 'TODO: implement'].join('\n')), ALL_ENABLED);
+  assert.deepEqual(bangEnd.map((f) => `${f.line}:${f.rule}`), ['2:placeholder-code']);
   const mixed = checkFile(makeFile('a.html', '<div>Replace YOUR_API_KEY</div> <!-- TODO: implement -->'), ALL_ENABLED);
   assert.deepEqual(mixed.map((f) => f.rule), ['placeholder-code']);
 });

@@ -74,8 +74,18 @@ function cleanBlockComment(text) {
   return text.replace(/^\/\*+/, '').replace(/^\*+/, '').replace(/\*\/\s*$/, '').trim();
 }
 
+// HTML ends a comment at `-->`, and also at `--!>`.
+const HTML_COMMENT_END = /--!?>/;
+
+// Returns the index just past the end of an HTML comment, searching from `from`, or -1 when
+// the comment runs on past this text.
+export function findHtmlCommentEnd(text, from = 0) {
+  const match = HTML_COMMENT_END.exec(text.slice(from));
+  return match === null ? -1 : from + match.index + match[0].length;
+}
+
 function cleanHtmlComment(text) {
-  return text.replace(/^<!--/, '').replace(/-->\s*$/, '').trim();
+  return text.replace(/^<!--/, '').replace(/--!?>\s*$/, '').trim();
 }
 
 function isRegexStart(text, index) {
@@ -764,8 +774,8 @@ export function getComment(text, style, extension = '', state = null) {
   if (style === 'html' && !state?.quote) {
     const htmlStart = trimmed.indexOf('<!--');
     if (htmlStart !== -1 && (htmlStart === 0 || /\s/.test(trimmed[htmlStart - 1]))) {
-      const htmlEnd = trimmed.indexOf('-->', htmlStart + 4);
-      const slice = htmlEnd === -1 ? trimmed.slice(htmlStart) : trimmed.slice(htmlStart, htmlEnd + 3);
+      const htmlEnd = findHtmlCommentEnd(trimmed, htmlStart + 4);
+      const slice = htmlEnd === -1 ? trimmed.slice(htmlStart) : trimmed.slice(htmlStart, htmlEnd);
       return cleanHtmlComment(slice);
     }
     return null;

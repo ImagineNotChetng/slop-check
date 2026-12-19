@@ -1,6 +1,6 @@
 // Runs the enabled rules over one file's added lines.
 
-import { BLOCK_LINE_STAR, getBlockCommentSyntax, getComment, readHashBlockLine, readJavaScriptCode, tracksMultilineStrings } from './comments.js';
+import { BLOCK_LINE_STAR, findHtmlCommentEnd, getBlockCommentSyntax, getComment, readHashBlockLine, readJavaScriptCode, tracksMultilineStrings } from './comments.js';
 import { getLanguage, getRuleExtension, isExampleFile, isTestFile } from './languages.js';
 import { RULES, withoutJsxTextLines } from './rules.js';
 
@@ -306,18 +306,18 @@ function readComments(lines, style, extension = '') {
     }
     if (inHtmlBlock) {
       result.push({
-        comment: line.text.replace(/-->\s*$/, '').trim(),
+        comment: line.text.replace(/--!?>\s*$/, '').trim(),
         isCommentLine: true,
         isDoc: false,
       });
-      inHtmlBlock = !trimmed.includes('-->');
+      inHtmlBlock = findHtmlCommentEnd(trimmed) === -1;
       continue;
     }
     if (!inString && (style === 'slash' || style === 'css') && trimmed.startsWith('/*')) {
       inBlock = !trimmed.slice(2).includes('*/');
     }
     if (!inString && style === 'html' && trimmed.startsWith('<!--')) {
-      inHtmlBlock = !trimmed.slice(4).includes('-->');
+      inHtmlBlock = findHtmlCommentEnd(trimmed, 4) === -1;
     }
 
     // Outside a tracked block, a `*` line right below plain code continues that code
@@ -540,8 +540,8 @@ function hideHtmlComments(text, inComment) {
   let commentOpen = inComment;
   while (at < text.length) {
     if (commentOpen) {
-      const end = text.indexOf('-->', at);
-      const stop = end === -1 ? text.length : end + 3;
+      const end = findHtmlCommentEnd(text, at);
+      const stop = end === -1 ? text.length : end;
       visible += ' '.repeat(stop - at);
       at = stop;
       commentOpen = end === -1;
@@ -644,7 +644,7 @@ function readMarkupLineData(lines, needsCode) {
 function keepHtmlComments(text) {
   let kept = '';
   let at = 0;
-  for (const match of text.matchAll(/<!--[\s\S]*?(?:-->|$)/g)) {
+  for (const match of text.matchAll(/<!--[\s\S]*?(?:--!?>|$)/g)) {
     kept += ' '.repeat(match.index - at) + match[0];
     at = match.index + match[0].length;
   }
