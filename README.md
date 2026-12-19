@@ -225,10 +225,19 @@ slop-check checks these languages and file types:
 
 | Comment style | Languages |
 | --- | --- |
-| `//` | JavaScript, TypeScript, Java, Kotlin, Scala, Go, Rust, Swift, Dart, C, C++, C#, PHP, Groovy, Zig, Solidity |
+| `//` | JavaScript, TypeScript, Java, Kotlin, Scala, Go, Rust, Swift, Dart, C, C++, C#, PHP, Groovy, Zig, Solidity, SCSS, Less |
+| `/* */` | CSS |
+| `<!-- -->`, plus `<script>` and `<style>` blocks | HTML, Vue, Svelte |
 | `#` | Python, Ruby, Shell (sh, bash, zsh), PowerShell, YAML, TOML, Terraform, R, Perl, Elixir, Julia, Dockerfile |
 | `--` | SQL, Lua, Haskell |
 | Text | Markdown, MDX and plain text (buzzwords, plus template placeholders in Markdown) |
+
+In HTML, Vue and Svelte files, a `<script>` block is read as JavaScript (TypeScript with
+`lang="ts"`) and a `<style>` block as CSS (SCSS or Less with `lang="scss"` or `lang="less"`).
+Text and tags on the page are content, so only their `<!-- -->` comments are read.
+The block a change sits in is found from the whole file. With `--stdin` only the diff's added
+lines are seen, so a change inside a `<script>` or `<style>` block is read as script or style
+only when the diff adds its opening tag too.
 
 A few rules need to understand the code itself. `empty-catch` knows
 `catch (e) {}` in JavaScript, TypeScript, Java, Kotlin, C#, C++, Dart and PHP,

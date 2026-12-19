@@ -7,6 +7,11 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Added
 
+- Vue (`.vue`), Svelte (`.svelte`), HTML (`.html`, `.htm`), CSS (`.css`), SCSS (`.scss`) and
+  Less (`.less`) files are checked. In HTML, Vue and Svelte files a `<script>` block is read as
+  JavaScript or TypeScript and a `<style>` block as CSS, SCSS or Less. Text on the page is not
+  read as code; only its `<!-- -->` comments are
+  ([#48](https://github.com/tisankanj/slop-check/issues/48)).
 - `placeholder-value` flags unfilled template blanks in Markdown (`.md`, `.mdx`),
   covering template GitHub/GitLab clone URLs, bracketed author or project blanks,
   example contact addresses and repository URL tags, while leaving `CONTRIBUTING`
