@@ -19,7 +19,7 @@ const RUBY_HEREDOC = /^<<([-~]?)(?:'(\w+)'|"(\w+)"|([A-Za-z_]\w*))/;
 const SHELL_HEREDOC = /^<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\?([A-Za-z_]\w*))/;
 // Kotlin has raw strings between triple quotes, which run over many lines.
 const KOTLIN_EXTENSIONS = new Set(['kt', 'kts']);
-const BACKTICK_EXTENSIONS = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go', 'vue', 'svelte']);
+const BACKTICK_EXTENSIONS = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'go']);
 
 export function getBlockCommentSyntax(extension) {
   if (POWERSHELL_EXTENSIONS.has(extension)) {
@@ -761,19 +761,17 @@ export function readHashBlockLine(text, extension, state) {
 export function getComment(text, style, extension = '', state = null) {
   const trimmed = text.trimStart();
 
-  if ((style === 'html' || style === 'sfc') && !state?.quote) {
+  if (style === 'html' && !state?.quote) {
     const htmlStart = trimmed.indexOf('<!--');
     if (htmlStart !== -1 && (htmlStart === 0 || /\s/.test(trimmed[htmlStart - 1]))) {
       const htmlEnd = trimmed.indexOf('-->', htmlStart + 4);
       const slice = htmlEnd === -1 ? trimmed.slice(htmlStart) : trimmed.slice(htmlStart, htmlEnd + 3);
       return cleanHtmlComment(slice);
     }
-    if (style === 'html') {
-      return null;
-    }
+    return null;
   }
 
-  if ((style === 'slash' || style === 'css' || style === 'sfc') && !state?.quote) {
+  if ((style === 'slash' || style === 'css') && !state?.quote) {
     const endTrimmed = trimmed.trimEnd();
     if (endTrimmed.startsWith('{/*') && endTrimmed.endsWith('*/}')) {
       return cleanBlockComment(endTrimmed.slice(1, -1).trim());
@@ -798,7 +796,7 @@ export function getComment(text, style, extension = '', state = null) {
     return scanHashLine(trimmed, extension, state).comment;
   }
 
-  const marker = MARKERS[style === 'sfc' ? 'slash' : style];
+  const marker = MARKERS[style];
   if (!marker) {
     return null;
   }
