@@ -5,6 +5,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ## [Unreleased]
 
+### Fixed
+
+- Warn when config globs use brace lists, bracket ranges or leading negation.
+
 ## [1.5.0] - 2026-12-19
 
 ### Added

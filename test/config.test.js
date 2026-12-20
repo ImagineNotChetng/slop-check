@@ -304,3 +304,15 @@ test('config reads failOn and rejects an unknown level', (t) => {
   assert.equal(bad.failOn, null);
   assert.match(bad.errors.join(' '), /failOn/);
 });
+
+test('config warns about unsupported ignore and override globs', (t) => {
+  const dir = dirWithConfig(t, JSON.stringify({
+    ignore: ['{src,lib}/**', '!keep/**', 'src/*.js'],
+    overrides: [{ files: ['src/[ab].js'], rules: { 'em-dash': 'off' } }],
+  }));
+  const { warnings } = loadConfig(dir, ['em-dash']);
+  assert.equal(warnings.length, 3);
+  assert.ok(warnings[0].includes('{src,lib}/**'));
+  assert.ok(warnings[1].includes('!keep/**'));
+  assert.ok(warnings[2].includes('src/[ab].js'));
+});
