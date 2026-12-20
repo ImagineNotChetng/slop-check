@@ -5,6 +5,10 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ## [Unreleased]
 
+### Added
+
+- Check Jupyter notebook code cells in CLI `--all` and `--staged` runs with text or JSON output.
+
 ### Fixed
 
 - `isExampleFile` now requires a name before `.example` or `.sample` (`*.example.*`, `*.sample.*`,

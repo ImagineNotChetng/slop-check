@@ -36,7 +36,7 @@ function byFileThenLine(a, b) {
   if (a.file !== b.file) {
     return a.file < b.file ? -1 : 1;
   }
-  return a.line - b.line;
+  return (a.cell ?? 0) - (b.cell ?? 0) || a.line - b.line;
 }
 
 export function countBySeverity(findings) {
@@ -89,7 +89,10 @@ export function formatText(result, options) {
       out.push(paint(finding.file, 'bold', useColor));
       currentFile = finding.file;
     }
-    out.push(findingRow(String(finding.line).padStart(4), finding, useColor));
+    const location = finding.cell
+      ? `  cell ${finding.cell}, line ${finding.line}`
+      : String(finding.line).padStart(4);
+    out.push(findingRow(location, finding, useColor));
   }
 
   let currentCommit = null;

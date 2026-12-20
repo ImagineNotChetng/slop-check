@@ -289,6 +289,11 @@ export function readSourceLines(cwd, path, staged = false) {
   return text.split('\n').map((line, index) => ({ number: index + 1, text: line.replace(/\r$/, '') }));
 }
 
+// A whole-file check also needs staged paths whose diff only removed lines.
+export function getStagedPaths(cwd) {
+  return git(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'], cwd).split('\0').filter(Boolean);
+}
+
 // Reads tracked files from disk as if every line were added. `keep` filters paths first.
 export function getAllFiles(cwd, keep) {
   const paths = git(['ls-files', '-z'], cwd).split('\0').filter(Boolean);

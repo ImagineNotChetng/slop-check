@@ -293,7 +293,13 @@ function main() {
     mode = 'commit-msg';
   }
   const diffText = flags.stdin ? readFileSync(0, 'utf8') : undefined;
-  const result = runCheck({ cwd: process.cwd(), mode, ref: positionals[0], commitMsg: commitMsgFile, config, diffText, paths: flags.path, untracked: true });
+  const result = runCheck({
+    cwd: process.cwd(), mode, ref: positionals[0], commitMsg: commitMsgFile, config, diffText,
+    paths: flags.path, untracked: true, notebooks: !flags.format,
+  });
+  for (const warning of result.notebookWarnings || []) {
+    process.stderr.write(`slop-check: warning: ${warning}\n`);
+  }
   if (result.baseMissing) {
     process.stderr.write(
       'slop-check: no base branch found, checking uncommitted changes only. Pass a base, for example: slop-check trunk\n',
