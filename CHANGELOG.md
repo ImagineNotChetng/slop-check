@@ -7,6 +7,8 @@ Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ### Fixed
 
+- `isExampleFile` now requires a name before `.example` or `.sample` (`*.example.*`, `*.sample.*`,
+  and `.env.example`), so files named `example.js` or `sample.js` are still checked.
 - Warn when config globs use brace lists, bracket ranges or leading negation.
 
 ## [1.5.0] - 2026-12-19
