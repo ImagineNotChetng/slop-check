@@ -198,9 +198,11 @@ function readRules(rawRules, knownIds, warnings, location) {
   return rules;
 }
 
+// `[` and `]` get no warning: they match themselves, so a route folder such as Next.js
+// `app/[slug]/` can be listed as it is, and a warning there could not be acted on.
 function warnUnsupportedGlobs(patterns, warnings, location) {
   for (const pattern of patterns) {
-    if (pattern.startsWith('!') || /[{}[\]]/.test(pattern)) {
+    if (pattern.startsWith('!') || /[{}]/.test(pattern)) {
       warnings.push(`pattern "${pattern}" in ${location} uses unsupported glob syntax; use **, * or ?`);
     }
   }
