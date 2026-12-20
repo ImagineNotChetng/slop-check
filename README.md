@@ -279,7 +279,9 @@ Optional `.slopcheckrc.json` in the repo root. Command line flags win over it. A
 `ignore` supports `**`, `*` and `?` glob patterns. You can use folder names such as
 `docs` or `docs/` to ignore a folder and its contents, or explicit patterns
 such as `./docs/**` and `/docs/**`. A pattern without a slash matches that name
-at any depth.
+at any depth. Brace lists and leading negation are not supported and produce a
+warning in config patterns. `[` and `]` match themselves, so a route folder such as
+`app/[slug]/**` works as written, but `[abc]` ranges are not supported.
 
 `overrides` turns rules `"on"` or `"off"` for matching paths without ignoring the
 rest of the rules on those files. Each entry takes `files` (using the same glob
